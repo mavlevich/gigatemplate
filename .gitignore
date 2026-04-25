@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+.next/
+
+# Env files
+.env
+.env.local
+*.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.log
+
+# AI tools
+.cursor/
+.cursorrules
+.cursorignore
+.claude/
+.aider
+.aider.conf.yml
+.aiderignore
+.github/copilot-instructions.md
+*.aider*
+chatgpt-context*
