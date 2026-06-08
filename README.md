@@ -1,9 +1,6 @@
-# 🛣️ Autobahn
+# Autobahn
 
-> From zero to production at full speed
-
-Fullstack template: **FastAPI + React + TypeScript + PostgreSQL**  
-One command to start. Zero boilerplate. Production-ready from day one.
+Fullstack starter template with FastAPI, React/TypeScript, PostgreSQL, JWT auth, and Docker Compose.
 
 ## Stack
 
@@ -26,16 +23,16 @@ make dev
 
 ## Status
 
-🚧 **Work in progress** — not ready for production use yet
+Work in progress, not ready for use yet.
 
 ## Roadmap
 
-- [ ] v0.1 — project skeleton, docker-compose, Makefile
-- [ ] v0.2 — backend: FastAPI + uv + pydantic-settings + health check
-- [ ] v0.3 — frontend: Vite + React + TypeScript + Tailwind
-- [ ] v0.4 — database: PostgreSQL + SQLModel + Alembic
-- [ ] v0.5 — auth: JWT end-to-end
-- [ ] v1.0 — devcontainer + init.sh + public release
+- [ ] v0.1 - project skeleton, docker-compose, Makefile
+- [ ] v0.2 - backend: FastAPI + uv + pydantic-settings + health check
+- [ ] v0.3 - frontend: Vite + React + TypeScript + Tailwind
+- [ ] v0.4 - database: PostgreSQL + SQLModel + Alembic
+- [ ] v0.5 - auth: JWT end-to-end
+- [ ] v1.0 - devcontainer + init.sh + public release
 
 ## License
 
