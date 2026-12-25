@@ -10,8 +10,8 @@ GigaTemplate has two purposes:
 
 ## Status
 
-The first profile, `python-cli`, works on macOS ARM64 and Linux AMD64. There is no release
-yet, so pin a commit if you use the template before `v0.1.0`.
+The first profile, `python-cli`, works on macOS ARM64 and Linux AMD64. `v0.1.0` is
+the first release.
 
 | Part | Status |
 |---|---|
@@ -46,8 +46,8 @@ The project gets a command line program, settings, logging, tests, Git hooks and
 README explains the commands.
 
 To apply a newer template version, commit your work, run `uvx copier update` in the project
-and review the result as a normal pull request. Updates need tagged versions, so they start
-working with `v0.1.0`.
+and review the result as a normal pull request. Updates go from one tagged version to the next,
+starting with `v0.1.0`.
 
 A created project is not a fork. It has its own Git history and its own lockfile.
 
@@ -81,4 +81,10 @@ commands.
 
 ## License
 
-MIT © [Evgenij Mavlevich](https://github.com/mavlevich)
+GigaTemplate is available under the [MIT license](LICENSE).
+
+The files in `template/`, and the files that Copier creates from them, are available under
+[MIT-0](LICENSES/MIT-0.txt) instead. A created project does not have to include a notice about
+GigaTemplate and can have any license.
+
+© [Evgenij Mavlevich](https://github.com/mavlevich)
