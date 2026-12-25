@@ -16,6 +16,7 @@ lint: ## Check the code of the template itself
 	uv run --locked ruff check .
 	uv run --locked ty check
 	uv run --locked vulture
+	@uv run --locked vulture --verbose | grep '^Scanning: ' >/dev/null || { echo "vulture has read no files" >&2; exit 1; }
 
 test-template: ## Create projects, check and update them
 	uv run --locked pytest -m "not gates"

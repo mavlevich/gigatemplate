@@ -129,6 +129,15 @@ BROKEN_PROJECTS = {
         replace("pyproject.toml", 'paths = ["src"]', 'pths = ["src"]'),
         "Unknown configuration key: pths",
     ),
+    "vulture without files": (
+        replace("pyproject.toml", 'paths = ["src"]', 'paths = ["src"]\nexclude = ["*.py"]'),
+        "vulture has read no files",
+    ),
+    # Without the ignored rule deptry reports every dependency as unused.
+    "deptry without files": (
+        append("pyproject.toml", '\n[tool.deptry]\nextend_exclude = [".*"]\nignore = ["DEP002"]\n'),
+        "deptry has read no files",
+    ),
     "failing test": (
         append(TESTS, '\n\ndef test_x() -> None:\n    assert greet("") == ""\n'),
         "FAILED tests/test_cli.py::test_x",
@@ -294,6 +303,18 @@ def test_unused_code_in_the_template_itself_is_found(tmp_path: Path) -> None:
 
     assert code != 0, output
     assert "unused function 'forgotten'" in output, output
+
+
+def test_vulture_without_files_in_the_template_itself_is_found(tmp_path: Path) -> None:
+    repository = copy_template(tmp_path / "template")
+    replace("pyproject.toml", "[tool.vulture]\n", '[tool.vulture]\nexclude = ["*.py"]\n')(
+        repository
+    )
+
+    code, output = run("make", "lint", cwd=repository)
+
+    assert code != 0, output
+    assert "vulture has read no files" in output, output
 
 
 @pytest.mark.parametrize("workflow", [".github", "template/.github"])

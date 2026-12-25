@@ -47,7 +47,8 @@ programs it starts. A skipped or expected-to-fail test fails the run.
 `make check` fails when `src` imports a package that `pyproject.toml` does not list, when a
 listed package is not used, and when vulture finds unused code. Vulture reads the code without
 running it, so it can miss some. If it reports a function that a framework calls by its
-decorator, add the decorator to `[tool.vulture]` in `pyproject.toml`.
+decorator, add this one decorator to `[tool.vulture]` in `pyproject.toml`. A wide pattern such as
+`*` would also hide code that is really unused. Both tools must read at least one file.
 
 Dependabot opens pull requests with new versions once a week, see `.github/dependabot.yml`.
 Turn on security updates in the repository settings on GitHub, the file does not do it.
