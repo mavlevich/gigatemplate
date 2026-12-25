@@ -15,7 +15,9 @@ check: ## Check the lock file, code, dependencies and tests
 	uv run --locked ruff check .
 	uv run --locked ty check
 	uv run --locked vulture
+	@uv run --locked vulture --verbose | grep '^Scanning: ' >/dev/null || { echo "vulture has read no files" >&2; exit 1; }
 	uv run --locked deptry src
+	@uv run --locked deptry src 2>&1 | grep 'Scanning [1-9]' >/dev/null || { echo "deptry has read no files" >&2; exit 1; }
 	uv run --locked pytest
 
 fix: ## Format the code and apply safe lint fixes
