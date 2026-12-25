@@ -1,93 +1,60 @@
 # GigaTemplate
 
-> Modern Fullstack Starter Template & Engineering Benchmark Lab.
-> FastAPI, Pydantic v2, PostgreSQL, React, TypeScript, Tailwind CSS, and Docker Compose.
+A Python-first template for starting new projects. Python is the main ecosystem.
+Other languages are optional and are added only when a project needs them.
 
----
+GigaTemplate has two purposes:
 
-## 🎯 Vision & Philosophy
+1. Create a project from a small profile and keep it up to date as the template improves.
+2. Compare libraries on reproducible workloads before adopting them (Benchmark Lab).
 
-**GigaTemplate** serves two primary purposes:
-1. **Production-Ready Reference Core**: A pragmatic, battle-tested foundation for new web applications. Fast setup, reproducible environment, end-to-end type safety, and clean vertical-slice architecture.
-2. **Benchmark & PoC Lab**: An isolated sandbox for testing, profiling, and benchmarking modern high-performance libraries (Polars, msgspec, DuckDB, Taskiq, Granian) before adopting them in production.
+## Status
 
-```
-                   ┌──────────────────────────────────────┐
-                   │             GigaTemplate             │
-                   └──────────────────┬───────────────────┘
-                                      │
-          ┌───────────────────────────┴───────────────────────────┐
-          ▼                                                       ▼
-[ Stable Core ]                                        [ Lab & Benchmarks ]
-- FastAPI + Pydantic v2 + PostgreSQL                   - Isolated benchmarks & PoCs
-- React 19 + TypeScript + Vite + Tailwind CSS          - Serialization: Pydantic v2 vs msgspec
-- End-to-end type safety (OpenAPI codegen)             - Data: Pandas vs Polars vs DuckDB
-- Strict CI, Alembic migrations, integration tests     - Profiling: RPS, latency, memory (py-spy)
-```
+The repository contains only documentation. There is no working template yet. The
+`make` targets print "Not implemented yet", and `backend/` and `frontend/` are empty.
+The next pull request replaces them with a working foundation.
 
----
+| Part | Status |
+|---|---|
+| Strategy, architecture and engineering rules | Available |
+| Profile `python-cli` | Next |
+| Profile `data-research` | Next |
+| Python API | Planned |
+| TypeScript backend | Planned |
+| Web | Planned |
+| AI | Planned |
+| SaaS | Planned |
+| Benchmark Lab | Planned |
+| Go | Optional |
+| Rust | Optional |
 
-## 🛠 Stack
+[ARCHITECTURE.md](ARCHITECTURE.md#profiles-and-directions) defines each status and lists
+what every part contains.
 
-| Layer | Technology | Rationale |
-|---|---|---|
-| **Backend API** | **FastAPI + Pydantic v2** | Rust-based validation core (`pydantic-core`), native OpenAPI 3.1, strict typing. |
-| **Settings** | **pydantic-settings** | Type-safe environment variable parsing at startup. |
-| **Database** | **PostgreSQL + SQLAlchemy 2.0 (async) + Alembic** | Reliable relational DB, strict async migrations, clear separation of DB models and API DTOs. |
-| **Financial / Decimal Data** | **`Decimal` / Integer units (cents)** | Strict prohibition of `float` for money calculations to eliminate IEEE 754 precision issues. |
-| **Frontend** | **React + Vite + TypeScript (Strict)** | Lightweight modern UI with zero runtime bloat. |
-| **Styling & UI** | **Tailwind CSS + shadcn/ui** | Copy-paste modular components, CSS variables, zero runtime overhead. |
-| **API Contract** | **Hey-API / openapi-ts** | Automated TypeScript client generation from OpenAPI schema; validated in CI. |
-| **Tooling & DX** | **uv** (Python) + **pnpm** (Node) | Ultra-fast package management with deterministic locks (`uv.lock`, `pnpm-lock.yaml`). |
-| **Linting & Code Style** | **Ruff** (Python) + **Biome** (TypeScript) | Millisecond-level linting and formatting. |
-| **DevOps** | **Docker Compose + Makefile** | Single-command local environment (`make dev`). |
+## How projects will use it
 
----
+This starts working with release `v0.1.0`:
 
-## 🚀 Quickstart
+1. Create a project with [Copier](https://copier.readthedocs.io/) and choose a profile.
+2. Develop it in its own repository.
+3. Apply a newer template version with a Copier update, reviewed as a normal pull request.
 
-```bash
-# Clone the repository
-git clone https://github.com/mavlevich/gigatemplate.git
-cd gigatemplate
+A created project is not a fork. It has its own Git history and its own lockfile.
 
-# Start local environment (Postgres + Backend + Frontend)
-make dev
-```
+## Roadmap
 
----
+1. Strategy and engineering rules.
+2. Working Python foundation with the first two profiles, released as `v0.1.0`.
+3. Further profiles and Benchmark Lab, one small pull request at a time.
 
-## 🗺 Roadmap (Vertical Slice First)
+The order after `v0.1.0` depends on what real projects need first.
 
-- [ ] **Phase 1: Working Foundation**
-  - [x] Repository setup & renaming to `gigatemplate`
-  - [ ] Monorepo structure (`backend/`, `frontend/`, `docker-compose.yml`, `Makefile`)
-  - [ ] Backend skeleton with FastAPI + Pydantic v2 + uv + Ruff
-  - [ ] Frontend skeleton with Vite + React + strict TypeScript + Biome
-  - [ ] Single-command start (`make dev`)
+## Documents
 
-- [ ] **Phase 2: First Vertical Slice (End-to-End Flow)**
-  - [ ] Secure JWT authentication (access & refresh tokens, session lifecycle)
-  - [ ] Domain entity CRUD (PostgreSQL + async SQLAlchemy + Alembic migrations)
-  - [ ] Automated client generation via OpenAPI (`make codegen`)
-  - [ ] UI integration with data display & mutations
+- [ARCHITECTURE.md](ARCHITECTURE.md): structure, profiles and boundaries.
+- [AGENTS.md](AGENTS.md): engineering rules.
+- [ADR 0001](docs/adr/0001-template-strategy.md): why Python-first, profiles and Copier.
 
-- [ ] **Phase 3: Quality Gates & CI**
-  - [ ] Automated checks: Ruff, Pyright, Biome, Vitest, Pytest
-  - [ ] CI enforcement of generated client freshness (`git diff --exit-code`)
-  - [ ] Security scanning: Gitleaks (pre-commit & CI), `uv audit`, `pnpm audit`
-
-- [ ] **Phase 4: Maintenance & Code Hygiene**
-  - [ ] Dependency updates (Renovate bot configuration with grouped PRs)
-  - [ ] Dead code & dependency audit (Knip, deptry, vulture in advisory mode)
-
-- [ ] **Phase 5: Lab & Benchmarks**
-  - [ ] Benchmarks harness (`benchmarks/` directory)
-  - [ ] Profiling suite: Pydantic v2 vs msgspec
-  - [ ] High-volume data processing: Pandas vs Polars vs DuckDB
-
----
-
-## 📄 License
+## License
 
 MIT © [Evgenij Mavlevich](https://github.com/mavlevich)
