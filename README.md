@@ -32,7 +32,7 @@ what every part contains.
 
 ## Create a project
 
-Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.14 or newer.
+Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.13 or newer.
 
 ```sh
 uvx copier copy gh:mavlevich/gigatemplate my-tool

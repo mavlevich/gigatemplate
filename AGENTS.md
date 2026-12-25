@@ -82,9 +82,12 @@ with the Git hooks on all files, `make secrets` and, when dependencies change, `
 
 ## Review
 
-25. A branch is reviewed and its CI is green before a pull request exists. The repository
-    owner opens the pull request. By then the branch is one commit with the reviewed
-    content. Check: the owner.
+25. A branch is reviewed and passes `make check` before a pull request exists. The
+    repository owner opens the pull request. By then the branch is one commit with the
+    reviewed content. CI runs on the pull request. Before that it can be started by hand for
+    a branch on GitHub: `gh workflow run ci.yml --ref <branch>`. Dependabot opens its own
+    pull requests, the owner reviews and merges them.
+    Check: the owner.
 26. Files for single tools, such as `CLAUDE.md`, contain only a reference to this file. Check:
     review.
 

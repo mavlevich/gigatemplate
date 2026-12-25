@@ -43,6 +43,22 @@ def test_names_of_installed_packages_are_reserved(template: Path) -> None:
     assert installed - set(questions["installed_packages"]["default"]) == set()
 
 
+def test_names_of_importable_modules_are_reserved(project: Path, template: Path) -> None:
+    script = (
+        "import sys; from importlib.metadata import packages_distributions as installed; "
+        "print(*sys.stdlib_module_names, *installed())"
+    )
+    modules = set(
+        run_ok("uv", "run", "--quiet", "--locked", "python", "-c", script, cwd=project).split()
+    )
+    names = {name for name in modules if re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*", name)}
+    questions = yaml.safe_load((template / "copier.yml").read_text(encoding="utf-8"))
+    packages = {name.replace("-", "_") for name in questions["installed_packages"]["default"]}
+
+    assert {"requirements", "yaml", "random"} <= names
+    assert names - {"example_tool"} - packages - set(questions["taken_modules"]["default"]) == set()
+
+
 @pytest.mark.parametrize("name", ["a", "a" * 40], ids=["shortest", "longest"])
 def test_extreme_answers_pass_the_checks(name: str, template: Path, tmp_path: Path) -> None:
     answers = {
@@ -90,6 +106,22 @@ def test_setup_does_not_change_a_stale_lock(project: Path) -> None:
     assert (project / "uv.lock").read_bytes() == lock
 
 
+def test_oldest_allowed_uv_passes_the_checks(project: Path) -> None:
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    oldest = tomllib.loads(text)["tool"]["uv"]["required-version"].removeprefix(">=") + ".0"
+    lock = (project / "uv.lock").read_bytes()
+    run_ok("git", "init", "--quiet", cwd=project)
+
+    # uvx puts this version of uv first in PATH, so make uses it.
+    with_oldest = ("uvx", "--from", f"uv=={oldest}")
+    version = run_ok(*with_oldest, "sh", "-c", "uv --version", cwd=project)
+    for target in ("setup", "check", "lock"):
+        run_ok(*with_oldest, "make", target, cwd=project)
+
+    assert f"uv {oldest} " in version
+    assert (project / "uv.lock").read_bytes() == lock
+
+
 def test_wheel_works_without_the_source(project: Path, tmp_path: Path) -> None:
     run_ok("uv", "build", "--wheel", "--out-dir", str(tmp_path / "dist"), cwd=project)
     (wheel,) = (tmp_path / "dist").glob("*.whl")
@@ -121,6 +153,8 @@ def test_author_email_is_optional(template: Path, tmp_path: Path) -> None:
         {"package_name": "with-hyphen"},
         {"package_name": "class"},
         {"package_name": "typer"},
+        {"package_name": "requirements"},
+        {"package_name": "random"},
         {"package_name": "../outside"},
         {"description": 'has "quotes"'},
         {"author_name": ""},
@@ -148,6 +182,14 @@ def test_invalid_answers_are_rejected(
         create_project(tmp_path / "project", template, answers)
 
     assert not (tmp_path / "project").exists()
+
+
+def test_package_name_made_from_the_project_name_is_checked(template: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="package_name"):
+        create_project(tmp_path / "project", template, {"project_name": "requirements"})
+
+    answers = {"project_name": "requirements", "package_name": "own_requirements"}
+    assert create_project(tmp_path / "project", template, answers).exists()
 
 
 def add_dependency(pyproject: Path, requirement: str) -> None:
@@ -190,6 +232,8 @@ def test_update_keeps_project_changes(released: tuple[Path, Path]) -> None:
     release(repository, "v0.0.2")
     greeting = project / "src" / "example_tool" / "greeting.py"
     replace(greeting, "stranger", "friend")
+    # The checks reject a dependency that the project does not use.
+    (greeting.parent / "names.py").write_text('import idna\n\n__all__ = ["idna"]\n')
     commit_all(project)
 
     update(project)

@@ -58,6 +58,31 @@ def remove_lock(project: Path) -> None:
     (project / "uv.lock").unlink()
 
 
+def add_dependency(name: str) -> Callable[[Path], None]:
+    def change(project: Path) -> None:
+        replace("pyproject.toml", "\ndependencies = [\n", f'\ndependencies = [\n    "{name}",\n')(
+            project
+        )
+        run_ok("uv", "lock", cwd=project)
+
+    return change
+
+
+def use_module(name: str) -> Callable[[Path], None]:
+    return create(
+        "src/example_tool/__init__.py", f"import {name}\n\nprint({name})  # noqa: T201 (test)\n"
+    )
+
+
+def use_only_in_tests(project: Path) -> None:
+    append(SOURCE, "\n\ndef forgotten() -> int:\n    return 1\n")(project)
+    create(
+        "tests/test_forgotten.py",
+        "from example_tool.greeting import forgotten\n\n\n"
+        "def test_forgotten() -> None:\n    assert forgotten() == 1\n",
+    )(project)
+
+
 TYPE_ERROR = '\n\nNUMBER: int = "text"\n'
 SKIP_POLICY = "skipped or xfailed tests are not allowed"
 
@@ -82,6 +107,27 @@ BROKEN_PROJECTS = {
     "ty ignore without a code": (
         append(SOURCE, '\n\nNUMBER: int = "text"  # ty: ignore\n'),
         "blanket-ignore-comment",
+    ),
+    "unused function": (
+        append(SOURCE, "\n\ndef forgotten() -> int:\n    return 1\n"),
+        "unused function 'forgotten'",
+    ),
+    "function that only tests use": (use_only_in_tests, "unused function 'forgotten'"),
+    "unused dependency": (
+        add_dependency("packaging"),
+        "'packaging' defined as a dependency but not used",
+    ),
+    "undeclared dependency": (
+        use_module("rich"),
+        "'rich' imported but it is a transitive dependency",
+    ),
+    "development dependency in src": (
+        use_module("hypothesis"),
+        "'hypothesis' imported but declared as a dev dependency",
+    ),
+    "unknown vulture setting": (
+        replace("pyproject.toml", 'paths = ["src"]', 'pths = ["src"]'),
+        "Unknown configuration key: pths",
     ),
     "failing test": (
         append(TESTS, '\n\ndef test_x() -> None:\n    assert greet("") == ""\n'),
@@ -238,6 +284,16 @@ def test_type_error_in_the_template_itself_is_found(name: str, tmp_path: Path) -
 
     assert code != 0, output
     assert "invalid-assignment" in output, output
+
+
+def test_unused_code_in_the_template_itself_is_found(tmp_path: Path) -> None:
+    repository = copy_template(tmp_path / "template")
+    append("scripts/create_project.py", "\n\ndef forgotten() -> int:\n    return 1\n")(repository)
+
+    code, output = run("make", "lint", cwd=repository)
+
+    assert code != 0, output
+    assert "unused function 'forgotten'" in output, output
 
 
 @pytest.mark.parametrize("workflow", [".github", "template/.github"])

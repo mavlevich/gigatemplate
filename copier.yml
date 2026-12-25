@@ -9,14 +9,44 @@ installed_packages:
   when: false
   default: [
     annotated-doc, annotated-types, boolean-py, cachecontrol, certifi, cfgv,
-    charset-normalizer, colorama, cyclonedx-python-lib, defusedxml, distlib, filelock,
-    hypothesis, identify, idna, iniconfig, license-expression, markdown-it-py, mdurl,
-    msgpack, nodeenv, packageurl-python, packaging, pip, pip-api, pip-audit,
-    pip-requirements-parser, platformdirs, pluggy, pre-commit, py-serializable,
-    pydantic, pydantic-core, pydantic-settings, pygments, pyparsing, pytest,
-    pytest-socket, python-discovery, python-dotenv, pyyaml, requests, rich, ruff,
-    shellingham, sortedcontainers, structlog, tomli, tomli-w, ty, typer,
-    typing-extensions, typing-inspection, urllib3, virtualenv]
+    charset-normalizer, click, colorama, cyclonedx-python-lib, defusedxml, deptry, distlib,
+    filelock, hypothesis, identify, idna, iniconfig, license-expression, markdown-it-py,
+    mdurl, msgpack, nodeenv, packageurl-python, packaging, pip, pip-api, pip-audit,
+    pip-requirements-parser, platformdirs, pluggy, pre-commit, py-serializable, pydantic,
+    pydantic-core, pydantic-settings, pygments, pyparsing, pytest, pytest-socket,
+    python-discovery, python-dotenv, pyyaml, requests, requirements-parser, rich, ruff,
+    shellingham, sortedcontainers, structlog, tomli, tomli-w, ty, typer, typing-extensions,
+    typing-inspection, urllib3, virtualenv, vulture]
+
+# Names that Python would import instead of the package of the project. First the modules of
+# installed packages that are named differently from their distribution, then the standard
+# library. tests/test_template.py checks that the list is complete.
+taken_modules:
+  type: yaml
+  when: false
+  default: [
+    boolean, cyclonedx, dev, dotenv, markdown_it, packageurl, packaging_legacy_version, py,
+    requirements, yaml,
+    abc, annotationlib, antigravity, argparse, array, ast, asyncio, atexit, base64, bdb,
+    binascii, bisect, builtins, bz2, calendar, cmath, cmd, code, codecs, codeop,
+    collections, colorsys, compileall, compression, concurrent, configparser, contextlib,
+    contextvars, copy, copyreg, csv, ctypes, curses, dataclasses, datetime, dbm, decimal,
+    difflib, dis, doctest, email, encodings, ensurepip, enum, errno, faulthandler, fcntl,
+    filecmp, fileinput, fnmatch, fractions, ftplib, functools, gc, genericpath, getopt,
+    getpass, gettext, glob, graphlib, grp, gzip, hashlib, heapq, hmac, html, http, idlelib,
+    imaplib, importlib, inspect, io, ipaddress, itertools, json, keyword, linecache, locale,
+    logging, lzma, mailbox, marshal, math, mimetypes, mmap, modulefinder, msvcrt,
+    multiprocessing, netrc, nt, ntpath, nturl2path, numbers, opcode, operator, optparse, os,
+    pathlib, pdb, pickle, pickletools, pkgutil, platform, plistlib, poplib, posix, posixpath,
+    pprint, profile, pstats, pty, pwd, py_compile, pyclbr, pydoc, pydoc_data, pyexpat, queue,
+    quopri, random, re, readline, reprlib, resource, rlcompleter, runpy, sched, secrets,
+    select, selectors, shelve, shlex, shutil, signal, site, smtplib, socket, socketserver,
+    sqlite3, sre_compile, sre_constants, sre_parse, ssl, stat, statistics, string, stringprep,
+    struct, subprocess, symtable, sys, sysconfig, syslog, tabnanny, tarfile, tempfile,
+    termios, textwrap, this, threading, time, timeit, tkinter, token, tokenize, tomllib,
+    trace, traceback, tracemalloc, tty, turtle, turtledemo, types, typing, unicodedata,
+    unittest, urllib, uuid, venv, warnings, wave, weakref, webbrowser, winreg, winsound,
+    wsgiref, xml, xmlrpc, zipapp, zipfile, zipimport, zlib, zoneinfo]
 
 project_name:
   type: str
@@ -45,9 +75,7 @@ package_name:
       'in', 'is', 'lambda', 'match', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return',
       'try', 'type', 'while', 'with', 'yield'] %}
     This is a Python keyword.
-    {% elif package_name in [
-      'dotenv', 'json', 'logging', 'os', 're', 'scripts', 'sys', 'test', 'tests', 'typing',
-      'yaml']
+    {% elif package_name in taken_modules or package_name in ['scripts', 'test', 'tests']
       or package_name | replace('_', '-') in installed_packages %}
     This name hides a module that the project uses.
     {% endif %}

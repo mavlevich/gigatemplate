@@ -13,11 +13,13 @@ dev = [
     "pyyaml>=6.0",
     "ruff>=0.17",
     "ty>=1.5",
+    "vulture>=2.16",
 ]
 
 [tool.uv]
 package = false
-required-version = ">=0.14"
+# Dependabot runs its own uv. Raise this only when that version is new enough.
+required-version = ">=0.13"
 
 [tool.pytest]
 strict = true
@@ -33,3 +35,6 @@ extra-paths = ["scripts", "template/scripts", "template/tests"]
 
 [tool.ty.terminal]
 error-on-warning = true
+
+[tool.vulture]
+paths = ["scripts", "template/scripts"]

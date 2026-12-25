@@ -15,6 +15,7 @@ lint: ## Check the code of the template itself
 	uv run --locked ruff format --check .
 	uv run --locked ruff check .
 	uv run --locked ty check
+	uv run --locked vulture
 
 test-template: ## Create projects, check and update them
 	uv run --locked pytest -m "not gates"
