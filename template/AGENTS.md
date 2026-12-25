@@ -12,6 +12,8 @@ with the Git hooks on all files, `make secrets` and, when dependencies change, `
 7. Tests do not use the network, production data or real secrets.
 8. Secrets in settings use `SecretStr`. Their values never reach logs or error messages.
 9. Change dependencies on purpose: edit `pyproject.toml`, run `make lock` and `make audit`.
+   Remove unused code and packages. An exception in `[tool.vulture]` needs a framework that
+   calls the code by name.
 10. Documents describe what exists. Mark plans as plans.
 
 Files for single tools, such as `CLAUDE.md`, contain only a reference to this file.

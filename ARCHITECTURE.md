@@ -55,6 +55,16 @@ The dependency audit runs in a pull request only when a file that affects depend
 changed. A weekly run covers new advisories. The audit reads `uv.lock` itself, because the
 file covers every supported system and an export covers only the current one.
 
+## Dependency updates
+
+Dependabot updates packages, GitHub Actions and Git hooks once a week, in this repository and
+in created projects. It does not read `template/pyproject.toml.jinja` and the example lock file.
+The first one has only lower bounds, so a new project gets the newest versions anyway. `make
+upgrade` refreshes the second one, and the weekly run tests and audits the newest versions.
+
+Dependabot runs its own version of uv, so `required-version` must not be higher. The version is
+recorded in `tests/test_dependabot.py`. The version of uv in the workflows is changed by hand.
+
 ## Profiles and directions
 
 | Status | Meaning |
@@ -68,7 +78,7 @@ Tools marked as candidates are not chosen yet.
 
 | Part | Contents | Status |
 |---|---|---|
-| `python-cli` | uv, Ruff, ty, pytest, Hypothesis, Typer, settings, logging | Available |
+| `python-cli` | uv, Ruff, ty, pytest, Hypothesis, vulture, deptry, Typer, settings, logging | Available |
 | `data-research` | `python-cli` plus DuckDB, Parquet and statistics | Next |
 | Python API | FastAPI, PostgreSQL, Alembic | Planned |
 | TypeScript backend | First alternative backend after Python. Candidates: ElysiaJS with Bun | Planned |

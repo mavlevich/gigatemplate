@@ -33,6 +33,27 @@ def test_final_job_waits_for_every_other_job(path: Path) -> None:
     assert set(jobs["ci"]["needs"]) == set(jobs) - {"ci"}
 
 
+@pytest.mark.parametrize("path", MAIN_WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_one_commit_in_a_pull_request_runs_once(path: Path) -> None:
+    # The YAML parser reads the key "on" as true.
+    events = yaml.safe_load(path.read_text(encoding="utf-8"))[True]
+
+    assert events == {
+        "push": {"branches": ["main"]},
+        "pull_request": None,
+        "workflow_dispatch": None,
+    }
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_stuck_job_stops(path: Path) -> None:
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+    assert {name: job.get("timeout-minutes") for name, job in jobs.items()} == dict.fromkeys(
+        jobs, 15
+    )
+
+
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
 def test_token_can_only_read(path: Path) -> None:
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))

@@ -17,6 +17,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "deptry>=0.25",
     "hypothesis>=6.178",
     "pip-audit>=2.10",
     "pre-commit>=4.7",
@@ -24,6 +25,7 @@ dev = [
     "pytest-socket>=0.8",
     "ruff>=0.17",
     "ty>=1.5",
+    "vulture>=2.16",
 ]
 
 [build-system]
@@ -31,7 +33,8 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv]
-required-version = ">=0.14"
+# Dependabot runs its own uv. Raise this only when that version is new enough.
+required-version = ">=0.13"
 
 [tool.uv.build-backend]
 module-name = "{{ package_name }}"
@@ -49,3 +52,10 @@ error-on-warning = true
 
 [tool.ty.rules]
 blanket-ignore-comment = "error"
+
+# Only src, because pytest finds tests and fixtures by name. Code that only tests use counts
+# as unused.
+[tool.vulture]
+paths = ["src"]
+ignore_decorators = ["@app.callback", "@app.command"]
+ignore_names = ["model_config"]

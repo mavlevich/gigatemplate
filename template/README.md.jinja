@@ -4,7 +4,7 @@
 
 ## Quickstart
 
-Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.14 or newer.
+Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.13 or newer.
 
 ```sh
 git init
@@ -21,7 +21,7 @@ Later runs use the locked versions and stop if `uv.lock` does not match `pyproje
 | Command | Purpose |
 |---|---|
 | `make setup` | Install dependencies and Git hooks |
-| `make check` | Check the lock file, format, lint, types and tests |
+| `make check` | Check the lock file, format, lint, types, unused code, dependencies and tests |
 | `make fix` | Format the code and apply safe lint fixes |
 | `make lock` | Update `uv.lock` after a change in `pyproject.toml` |
 | `make upgrade` | Upgrade all dependencies |
@@ -29,7 +29,8 @@ Later runs use the locked versions and stop if `uv.lock` does not match `pyproje
 | `make secrets` | Search the Git history for secrets |
 
 CI runs `make check`, the Git hooks on all files, `make secrets` and, when dependencies change,
-`make audit`.
+`make audit`. It runs on pull requests and on `main`. For another branch, start it by hand:
+`gh workflow run ci.yml --ref <branch>`.
 
 ## Settings
 
@@ -40,6 +41,16 @@ An invalid value stops the program at startup.
 
 Tests cannot open network connections. The block covers the test process itself, not the
 programs it starts. A skipped or expected-to-fail test fails the run.
+
+## Dependencies
+
+`make check` fails when `src` imports a package that `pyproject.toml` does not list, when a
+listed package is not used, and when vulture finds unused code. Vulture reads the code without
+running it, so it can miss some. If it reports a function that a framework calls by its
+decorator, add the decorator to `[tool.vulture]` in `pyproject.toml`.
+
+Dependabot opens pull requests with new versions once a week, see `.github/dependabot.yml`.
+Turn on security updates in the repository settings on GitHub, the file does not do it.
 
 ## Template updates
 

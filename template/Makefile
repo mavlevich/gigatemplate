@@ -9,11 +9,13 @@ setup: ## Install dependencies and Git hooks
 	@if test -f uv.lock; then uv sync --locked; else uv sync; fi
 	uv run --locked pre-commit install --install-hooks
 
-check: ## Check the lock file, format, lint, types and tests
+check: ## Check the lock file, code, dependencies and tests
 	uv lock --check
 	uv run --locked ruff format --check .
 	uv run --locked ruff check .
 	uv run --locked ty check
+	uv run --locked vulture
+	uv run --locked deptry src
 	uv run --locked pytest
 
 fix: ## Format the code and apply safe lint fixes

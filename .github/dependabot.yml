@@ -1,0 +1,47 @@
+version: 2
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    # New versions wait a week. Security updates do not wait.
+    cooldown:
+      default-days: 7
+    # Keep the ranges in pyproject.toml and update uv.lock.
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      python:
+        patterns: ["*"]
+
+  # The template and new projects must use the same versions, so one pull request changes a
+  # dependency in both directories.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /template/.github/workflows
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        group-by: dependency-name
+
+  - package-ecosystem: pre-commit
+    directories:
+      - /
+      - /template
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      hooks:
+        group-by: dependency-name
