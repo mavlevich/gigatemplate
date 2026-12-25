@@ -1,0 +1,42 @@
+import tomllib
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from typer.testing import CliRunner
+
+from {{ package_name }}.cli import app
+from {{ package_name }}.greeting import greet
+
+runner = CliRunner()
+
+
+def test_version() -> None:
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    result = runner.invoke(app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.stdout == f"{project['project']['version']}\n"
+
+
+def test_hello() -> None:
+    result = runner.invoke(app, ["hello", "Ada"])
+
+    assert result.exit_code == 0
+    assert result.stdout == "Hello, Ada!\n"
+
+
+def test_invalid_setting_stops_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_LOG_LEVEL", "loud")
+
+    result = runner.invoke(app, ["hello", "Ada"])
+
+    assert result.exit_code == 2
+    assert "log_level" in result.stderr
+    assert "loud" not in result.output
+
+
+@given(st.text())
+def test_greeting_is_always_one_line(name: str) -> None:
+    assert len(greet(name).splitlines()) == 1

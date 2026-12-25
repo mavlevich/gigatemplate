@@ -1,0 +1,56 @@
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-merge-conflict
+        # Without this argument the hook works only during a merge.
+        args: [--assume-in-merge]
+      - id: check-toml
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: no-commit-to-branch
+      - id: trailing-whitespace
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      # Checks staged files only, so it finds nothing in CI.
+      - id: gitleaks
+      # Checks the whole history. Used by "make secrets" and CI.
+      - id: gitleaks
+        alias: gitleaks-history
+        name: Detect secrets in the Git history
+        entry: gitleaks git --redact --no-banner --verbose
+        always_run: true
+        stages: [manual]
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.4.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: leftover-files
+        name: Reject temporary files and merge leftovers
+        language: fail
+        entry: Delete these files or add them to .gitignore
+        files: \.(bak|orig|rej)$
+      - id: ruff-format
+        name: ruff format
+        language: system
+        entry: uv run --locked ruff format --force-exclude
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-check
+        name: ruff check
+        language: system
+        entry: uv run --locked ruff check --fix --force-exclude
+        types_or: [python, pyi]
+        require_serial: true

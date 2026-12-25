@@ -1,0 +1,96 @@
+_min_copier_version: "9.19.0"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+# Not a question. A project with the name of a package that it installs cannot be locked.
+# tests/test_template.py compares the list with the lock file of the example project.
+installed_packages:
+  type: yaml
+  when: false
+  default: [
+    annotated-doc, annotated-types, boolean-py, cachecontrol, certifi, cfgv,
+    charset-normalizer, colorama, cyclonedx-python-lib, defusedxml, distlib, filelock,
+    hypothesis, identify, idna, iniconfig, license-expression, markdown-it-py, mdurl,
+    msgpack, nodeenv, packageurl-python, packaging, pip, pip-api, pip-audit,
+    pip-requirements-parser, platformdirs, pluggy, pre-commit, py-serializable,
+    pydantic, pydantic-core, pydantic-settings, pygments, pyparsing, pytest,
+    pytest-socket, python-discovery, python-dotenv, pyyaml, requests, rich, ruff,
+    shellingham, sortedcontainers, structlog, tomli, tomli-w, ty, typer,
+    typing-extensions, typing-inspection, urllib3, virtualenv]
+
+project_name:
+  type: str
+  help: Project name, used as the distribution and command name (for example price-tools)
+  validator: >-
+    {% if not (project_name | regex_search('\\A[a-z][a-z0-9]*(-[a-z0-9]+)*\\Z')) %}
+    Use lowercase letters, digits and single hyphens. Start with a letter.
+    {% elif project_name | length > 40 %}
+    Use at most 40 characters.
+    {% elif project_name in installed_packages %}
+    The project installs a package with this name.
+    {% endif %}
+
+package_name:
+  type: str
+  help: Python package name
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: >-
+    {% if not (package_name | regex_search('\\A[a-z][a-z0-9]*(_[a-z0-9]+)*\\Z')) %}
+    Use lowercase letters, digits and single underscores. Start with a letter.
+    {% elif package_name | length > 40 %}
+    Use at most 40 characters.
+    {% elif package_name in [
+      'and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class', 'continue', 'def',
+      'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import',
+      'in', 'is', 'lambda', 'match', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return',
+      'try', 'type', 'while', 'with', 'yield'] %}
+    This is a Python keyword.
+    {% elif package_name in [
+      'dotenv', 'json', 'logging', 'os', 're', 'scripts', 'sys', 'test', 'tests', 'typing',
+      'yaml']
+      or package_name | replace('_', '-') in installed_packages %}
+    This name hides a module that the project uses.
+    {% endif %}
+
+description:
+  type: str
+  help: One sentence about the project
+  default: A Python command line tool.
+  validator: >-
+    {% if not description or description | regex_search('[\x00-\x1f\x7f"\\\\]') %}
+    Use one line without double quotes, backslashes and control characters.
+    {% endif %}
+
+author_name:
+  type: str
+  help: Author name
+  validator: >-
+    {% if not author_name or author_name | regex_search('[\x00-\x1f\x7f"\\\\]') %}
+    Use one line without double quotes, backslashes and control characters.
+    {% endif %}
+
+author_email:
+  type: str
+  help: Author email, stored in pyproject.toml. Leave empty to omit it
+  default: ""
+  validator: >-
+    {% if author_email and not (author_email | regex_search('\\A[^@\\s\\x00-\\x1f\\x7f"<>\\\\]+@[^@\\s\\x00-\\x1f\\x7f"<>\\\\]+\\Z')) %}
+    Enter a valid address or leave it empty.
+    {% endif %}
+
+_message_after_copy: |
+  Created {{ project_name }}. Next steps:
+
+    cd {{ _copier_conf.dst_path }}
+    git init
+    make setup
+    make check
+
+  Commit uv.lock together with the rest of the project.
+
+_message_after_update: |
+  Updated {{ project_name }}. Next steps:
+
+    resolve conflicts, if any
+    make lock
+    make check

@@ -16,20 +16,22 @@ exist yet. The reasons behind the main choices are in
 
 ## Repository layout
 
-Today the repository holds documentation, a placeholder `Makefile`, and empty `backend/`
-and `frontend/` directories. The next pull request removes the placeholders and adds:
-
 ```text
-copier.yml     questions: project name, package name, profile
+copier.yml     questions: project name, package name, description, author
 template/      files of the projects to be created
-tests/         creates a project from each profile and checks it
+scripts/       creates an example project for tests and the audit
+tests/         creates projects, checks and updates them, and breaks them on purpose
 ```
+
+There is one profile now, so Copier does not ask for it. The question arrives with the second
+profile.
 
 `benchmarks/` comes later. It will have its own dependencies and will not be copied into
 created projects.
 
-The template repository is not a runnable application. Its CI has to create projects and
-run their checks.
+The template repository is not a runnable application. Its CI creates projects and runs
+their checks. `template/scripts/audit.py`, `template/tests/no_skips.py` and the Ruff rules are
+used by both the template and the projects, so there is one copy of each.
 
 ## Layout of a created project
 
@@ -37,6 +39,21 @@ A Python project starts with one package in `src/`, the
 [src layout](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/)
 described in the Python Packaging User Guide. Directories `apps/` and `packages/` appear
 only when a project has several runnable applications.
+
+The template does not contain `uv.lock`. The first `make setup` creates it, and the project
+commits it. Later runs use the locked versions and stop when the file is out of date.
+
+`tests/example-project/uv.lock` is the lock file of an example project. The tests install it and
+the audit checks it, so both see the same versions. `make lock` updates it.
+
+## CI
+
+The job `ci` is the only one to require in branch protection. It runs even when another job
+fails, and accepts nothing but success from every other job.
+
+The dependency audit runs in a pull request only when a file that affects dependencies has
+changed. A weekly run covers new advisories. The audit reads `uv.lock` itself, because the
+file covers every supported system and an export covers only the current one.
 
 ## Profiles and directions
 
@@ -51,7 +68,7 @@ Tools marked as candidates are not chosen yet.
 
 | Part | Contents | Status |
 |---|---|---|
-| `python-cli` | uv, Ruff, ty, pytest, Hypothesis, Typer, settings, logging | Next |
+| `python-cli` | uv, Ruff, ty, pytest, Hypothesis, Typer, settings, logging | Available |
 | `data-research` | `python-cli` plus DuckDB, Parquet and statistics | Next |
 | Python API | FastAPI, PostgreSQL, Alembic | Planned |
 | TypeScript backend | First alternative backend after Python. Candidates: ElysiaJS with Bun | Planned |

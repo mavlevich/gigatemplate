@@ -1,0 +1,53 @@
+import json
+from typing import Literal
+
+import pytest
+import structlog
+from pydantic import SecretStr
+
+from {{ package_name }}.logs import configure_logging
+
+SECRET = "not-a-real-secret"  # noqa: S105 (invented value for the leak tests)
+
+
+def fail_with_secret_in_a_local_variable() -> None:
+    token = "-".join(["not", "a", "real", "secret"])
+    raise RuntimeError(f"request failed after {len(token)} bytes")
+
+
+def test_json_lines_go_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("info", "json")
+
+    structlog.get_logger().info("started", items=3)
+
+    captured = capsys.readouterr()
+    line = json.loads(captured.err)
+    assert captured.out == ""
+    assert (line["event"], line["level"], line["items"]) == ("started", "info", 3)
+    assert line["timestamp"].endswith("Z")
+
+
+def test_level_hides_less_important_messages(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("warning", "json")
+
+    structlog.get_logger().info("started")
+
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("log_format", ["console", "json"])
+def test_secrets_are_not_logged(
+    log_format: Literal["console", "json"], capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("info", log_format)
+    log = structlog.get_logger()
+
+    log.info("connecting", token=SecretStr(SECRET))
+    try:
+        fail_with_secret_in_a_local_variable()
+    except RuntimeError:
+        log.exception("failed")
+
+    output = capsys.readouterr().err
+    assert "request failed after 17 bytes" in output
+    assert SECRET not in output

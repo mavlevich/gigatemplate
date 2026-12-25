@@ -10,14 +10,13 @@ GigaTemplate has two purposes:
 
 ## Status
 
-The repository contains only documentation. There is no working template yet. The
-`make` targets print "Not implemented yet", and `backend/` and `frontend/` are empty.
-The next pull request replaces them with a working foundation.
+The first profile, `python-cli`, works on macOS ARM64 and Linux AMD64. There is no release
+yet, so pin a commit if you use the template before `v0.1.0`.
 
 | Part | Status |
 |---|---|
 | Strategy, architecture and engineering rules | Available |
-| Profile `python-cli` | Next |
+| Profile `python-cli` | Available |
 | Profile `data-research` | Next |
 | Python API | Planned |
 | TypeScript backend | Planned |
@@ -31,23 +30,48 @@ The next pull request replaces them with a working foundation.
 [ARCHITECTURE.md](ARCHITECTURE.md#profiles-and-directions) defines each status and lists
 what every part contains.
 
-## How projects will use it
+## Create a project
 
-This starts working with release `v0.1.0`:
+Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.14 or newer.
 
-1. Create a project with [Copier](https://copier.readthedocs.io/) and choose a profile.
-2. Develop it in its own repository.
-3. Apply a newer template version with a Copier update, reviewed as a normal pull request.
+```sh
+uvx copier copy gh:mavlevich/gigatemplate my-tool
+cd my-tool
+git init
+make setup
+make check
+```
+
+The project gets a command line program, settings, logging, tests, Git hooks and CI. Its own
+README explains the commands.
+
+To apply a newer template version, commit your work, run `uvx copier update` in the project
+and review the result as a normal pull request. Updates need tagged versions, so they start
+working with `v0.1.0`.
 
 A created project is not a fork. It has its own Git history and its own lockfile.
 
 ## Roadmap
 
-1. Strategy and engineering rules.
-2. Working Python foundation with the first two profiles, released as `v0.1.0`.
-3. Further profiles and Benchmark Lab, one small pull request at a time.
+1. Strategy and engineering rules. Done.
+2. Profile `python-cli`, released as `v0.1.0`.
+3. Profile `data-research`. It also adds the choice of a profile and tests an update from
+   `v0.1.0`.
+4. Further profiles and Benchmark Lab, one small pull request at a time.
 
 The order after `v0.1.0` depends on what real projects need first.
+
+## Work on the template
+
+```sh
+make setup
+make check
+```
+
+`make check` runs `make lint`, `make test-template` and `make test-gates`. The last one breaks
+a new project in many ways and expects its checks to fail. CI also runs the Git hooks on all
+files, `make secrets` and, when dependencies change, `make audit`. `make help` lists all
+commands.
 
 ## Documents
 

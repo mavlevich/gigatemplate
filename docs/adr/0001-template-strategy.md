@@ -1,6 +1,6 @@
 # ADR 0001: Template strategy
 
-- Status: Proposed. Becomes Accepted when the repository owner merges it.
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context

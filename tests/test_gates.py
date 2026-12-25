@@ -1,0 +1,262 @@
+"""Break a project on purpose and expect its checks to fail for the right reason.
+
+Each test names a part of the expected message. Without it a test would also pass when
+the command fails for another reason, such as a missing network connection.
+"""
+
+import json
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+import yaml
+from helpers import ROOT, commit_all, copy_template, run, run_ok
+
+pytestmark = pytest.mark.gates
+
+SOURCE = "src/example_tool/greeting.py"
+TESTS = "tests/test_cli.py"
+SETTINGS = "src/example_tool/settings.py"
+LOGS = "src/example_tool/logs.py"
+
+
+def append(name: str, text: str) -> Callable[[Path], None]:
+    def change(project: Path) -> None:
+        with (project / name).open("a", encoding="utf-8") as file:
+            file.write(text)
+
+    return change
+
+
+def replace(name: str, old: str, new: str) -> Callable[[Path], None]:
+    def change(project: Path) -> None:
+        text = (project / name).read_text(encoding="utf-8")
+        assert text.count(old) == 1, f"{old!r} must be in {name} once"
+        (project / name).write_text(text.replace(old, new), encoding="utf-8")
+
+    return change
+
+
+def create(name: str, text: str) -> Callable[[Path], None]:
+    def change(project: Path) -> None:
+        (project / name).write_text(text, encoding="utf-8")
+
+    return change
+
+
+def remove_tests(project: Path) -> None:
+    for path in (project / "tests").glob("test_*.py"):
+        path.unlink()
+
+
+def remove_sources(project: Path) -> None:
+    shutil.rmtree(project / "src")
+
+
+def remove_lock(project: Path) -> None:
+    (project / "uv.lock").unlink()
+
+
+TYPE_ERROR = '\n\nNUMBER: int = "text"\n'
+SKIP_POLICY = "skipped or xfailed tests are not allowed"
+
+BROKEN_PROJECTS = {
+    "format": (append(SOURCE, "\n\nNUMBER   = 1\n"), "would be reformatted"),
+    "lint": (create("src/example_tool/extra.py", "import os\n"), "F401"),
+    "date without time zone": (
+        create(
+            "src/example_tool/clock.py",
+            "from datetime import datetime\n\nNOW = datetime.now()\n",
+        ),
+        "DTZ005",
+    ),
+    "type error in src": (append(SOURCE, TYPE_ERROR), "invalid-assignment"),
+    "type error in tests": (append(TESTS, TYPE_ERROR), "invalid-assignment"),
+    "type error in scripts": (create("scripts/extra.py", TYPE_ERROR[2:]), "invalid-assignment"),
+    "noqa without a code": (append(SOURCE, "\n\nNUMBER = 1  # noqa\n"), "PGH004"),
+    "type ignore without a code": (
+        append(SOURCE, '\n\nNUMBER: int = "text"  # type: ignore\n'),
+        "PGH003",
+    ),
+    "ty ignore without a code": (
+        append(SOURCE, '\n\nNUMBER: int = "text"  # ty: ignore\n'),
+        "blanket-ignore-comment",
+    ),
+    "failing test": (
+        append(TESTS, '\n\ndef test_x() -> None:\n    assert greet("") == ""\n'),
+        "FAILED tests/test_cli.py::test_x",
+    ),
+    "skipped test": (
+        append(TESTS, '\n\ndef test_skip() -> None:\n    pytest.skip("no reason")\n'),
+        SKIP_POLICY,
+    ),
+    "skipped module": (
+        create("tests/test_x.py", 'import pytest\n\npytest.skip("x", allow_module_level=True)\n'),
+        SKIP_POLICY,
+    ),
+    "expected failure": (
+        append(
+            TESTS,
+            '\n\n@pytest.mark.xfail(reason="later")\n'
+            'def test_xfail() -> None:\n    assert not greet("")\n',
+        ),
+        SKIP_POLICY,
+    ),
+    "expected failure inside a test": (
+        append(TESTS, '\n\ndef test_xfail() -> None:\n    pytest.xfail("later")\n'),
+        SKIP_POLICY,
+    ),
+    "no tests": (remove_tests, "no tests ran"),
+    "no sources": (remove_sources, "Expected a Python module at"),
+    "network connection": (
+        create(
+            "tests/test_net.py",
+            "import socket\n\n\ndef test_net() -> None:\n"
+            '    socket.create_connection(("127.0.0.1", 9))\n',
+        ),
+        "SocketBlockedError",
+    ),
+    "name lookup": (
+        create(
+            "tests/test_net.py",
+            "import socket\n\n\ndef test_net() -> None:\n"
+            '    socket.getaddrinfo("example.com", 443)\n',
+        ),
+        "SocketBlockedError",
+    ),
+    "changed dependency, old lock": (
+        replace("pyproject.toml", '"typer>=0.29"', '"typer>=0.29,<1"'),
+        "needs to be updated",
+    ),
+    "missing lock": (remove_lock, "Unable to find lockfile"),
+    "unknown Ruff setting": (append("ruff.toml", "\n[lnt]\nselect = []\n"), "unknown field"),
+    "unknown pytest setting": (
+        replace("pyproject.toml", "strict = true", "strict = true\nstrct = true"),
+        "Unknown config option",
+    ),
+    "unknown ty setting": (append("pyproject.toml", "\n[tool.ty.rles]\n"), "unknown field"),
+    "values in settings errors": (
+        replace(SETTINGS, "({type(error).__name__})", "({error})"),
+        "FAILED tests/test_settings.py::test_invalid_secret_is_not_in_the_error",
+    ),
+    "names from the input in settings errors": (
+        replace(SETTINGS, "unknown setting, known: {', '.join(fields)}", "unknown setting {name}"),
+        "FAILED tests/test_settings.py::test_secret_in_a_setting_name_is_not_in_the_error",
+    ),
+    "local variables in logs": (
+        replace(LOGS, "                exception_formatter=structlog.dev.plain_traceback,\n", ""),
+        "FAILED tests/test_logs.py::test_secrets_are_not_logged",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", BROKEN_PROJECTS)
+def test_check_fails(name: str, project: Path) -> None:
+    change, reason = BROKEN_PROJECTS[name]
+    change(project)
+
+    code, output = run("make", "check", cwd=project)
+
+    assert code != 0, output
+    assert reason in output, output
+
+
+def make_fake_token() -> str:
+    # Built here, so that the scan of this repository does not find it.
+    return "gh" + "p_" + "J4hs8dKq2LxPz7VnR3tYw9BmC6fGa1EuT5Xo"
+
+
+def hook(project: Path, *arguments: str) -> tuple[int, str]:
+    return run("uv", "run", "--locked", "pre-commit", "run", *arguments, cwd=project)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "text", "hook_id", "reason"),
+    [
+        ("notes.txt", "a\n<<<<<<< HEAD\nb\n", "check-merge-conflict", "Merge conflict string"),
+        ("ruff.toml.rej", "x\n", "leftover-files", "Delete these files"),
+        ("old.py.bak", "x\n", "leftover-files", "Delete these files"),
+    ],
+)
+def test_hook_fails(file_name: str, text: str, hook_id: str, reason: str, project: Path) -> None:
+    (project / file_name).write_text(text)
+    commit_all(project)
+
+    code, output = hook(project, hook_id, "--all-files")
+
+    assert code != 0, output
+    assert reason in output
+
+
+def test_staged_secret_is_found(project: Path) -> None:
+    commit_all(project)
+    (project / "notes.txt").write_text(f"token = {make_fake_token()}\n")
+    run_ok("git", "add", "--all", cwd=project)
+
+    code, output = hook(project, "gitleaks")
+
+    assert code != 0, output
+    assert "leaks found: 1" in output
+
+
+def test_secret_in_history_is_found_after_it_was_deleted(project: Path) -> None:
+    commit_all(project)
+    run_ok("make", "secrets", cwd=project)
+    (project / "notes.txt").write_text(f"token = {make_fake_token()}\n")
+    commit_all(project)
+    (project / "notes.txt").unlink()
+    commit_all(project)
+
+    code, output = run("make", "secrets", cwd=project)
+
+    assert code != 0, output
+    assert "leaks found: 1" in output
+    assert make_fake_token() not in output
+
+
+def test_commit_message_without_a_type_is_rejected(project: Path) -> None:
+    commit_all(project)
+    message = project / "message.txt"
+    message.write_text("update things\n")
+
+    arguments = ("conventional-pre-commit", "--hook-stage", "commit-msg", "--commit-msg-filename")
+    code, output = hook(project, *arguments, str(message))
+
+    assert code != 0, output
+    assert "Conventional Commit" in output
+
+
+@pytest.mark.parametrize(
+    "name", ["template/scripts/audit.py", "scripts/extra.py", "tests/extra.py"]
+)
+def test_type_error_in_the_template_itself_is_found(name: str, tmp_path: Path) -> None:
+    repository = copy_template(tmp_path / "template")
+    append(name, TYPE_ERROR if (repository / name).exists() else TYPE_ERROR[2:])(repository)
+
+    code, output = run("make", "lint", cwd=repository)
+
+    assert code != 0, output
+    assert "invalid-assignment" in output, output
+
+
+@pytest.mark.parametrize("workflow", [".github", "template/.github"])
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", None])
+def test_final_ci_job(workflow: str, result: str | None, tmp_path: Path) -> None:
+    text = (ROOT / workflow / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = yaml.safe_load(text)["jobs"]["ci"]
+    assert job["if"] == "always()"
+    # One job has the result under test and the others succeed.
+    needs = {name: {"result": "success"} for name in job["needs"]}
+    needs["dependencies"]["result"] = result or ""
+    script = tmp_path / "step.sh"
+    script.write_text(job["steps"][0]["run"])
+
+    code, _ = run(
+        "env",
+        f"NEEDS={json.dumps(needs if result else {})}",
+        *("bash", "-e", str(script)),
+        cwd=tmp_path,
+    )
+
+    assert (code == 0) == (result == "success")

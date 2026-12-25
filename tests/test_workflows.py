@@ -1,0 +1,64 @@
+"""Check what the workflow files promise."""
+
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+from create_project import EXAMPLE_LOCK
+from helpers import ROOT, run_ok
+
+WORKFLOWS = [*ROOT.glob(".github/workflows/*"), *ROOT.glob("template/.github/workflows/*")]
+MAIN_WORKFLOWS = [path for path in WORKFLOWS if path.name == "ci.yml"]
+
+
+def test_actions_are_pinned_and_equal() -> None:
+    versions: dict[str, set[str]] = {}
+    for path in WORKFLOWS:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "uses:" not in line:
+                continue
+            match = re.fullmatch(r"\s*- uses: ([\w./-]+)@([0-9a-f]{40} # v\d+\.\d+\.\d+)", line)
+            assert match, f"{path}: pin the action by full commit SHA: {line}"
+            versions.setdefault(match[1], set()).add(match[2])
+
+    assert versions
+    assert all(len(found) == 1 for found in versions.values()), versions
+
+
+@pytest.mark.parametrize("path", MAIN_WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_final_job_waits_for_every_other_job(path: Path) -> None:
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+    assert set(jobs["ci"]["needs"]) == set(jobs) - {"ci"}
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_token_can_only_read(path: Path) -> None:
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    assert workflow["permissions"] == {"contents": "read"}
+    assert not any("permissions" in job for job in workflow["jobs"].values())
+
+
+@pytest.mark.parametrize("path", MAIN_WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_files_that_trigger_the_audit_exist(path: Path, locked_project: Path) -> None:
+    """A renamed file would silently stop triggering the audit."""
+    root = locked_project if "template" in path.relative_to(ROOT).parts else ROOT
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["dependencies"]["steps"]
+    names = steps[-1]["run"].split("--paths", 1)[1].split(")", 1)[0].replace("\\\n", " ").split()
+
+    assert "uv.lock" in names
+    assert [name for name in names if not (root / name).exists()] == []
+
+
+def test_hooks_are_the_same_in_new_projects() -> None:
+    name = ".pre-commit-config.yaml"
+
+    assert (ROOT / name).read_bytes() == (ROOT / "template" / name).read_bytes()
+
+
+def test_audit_checks_the_versions_that_the_tests_install() -> None:
+    command = run_ok("make", "--dry-run", "audit", cwd=ROOT)
+
+    assert command.split()[-2:] == ["uv.lock", str(EXAMPLE_LOCK.relative_to(ROOT))]

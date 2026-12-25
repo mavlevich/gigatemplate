@@ -1,0 +1,15 @@
+import os
+from pathlib import Path
+
+import pytest
+
+pytest_plugins = ["no_skips"]
+
+
+@pytest.fixture(autouse=True)
+def clean_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the developer's own .env file and environment variables from tests."""
+    monkeypatch.chdir(tmp_path)
+    for name in list(os.environ):
+        if name.upper().startswith("{{ package_name | upper }}_"):
+            monkeypatch.delenv(name)

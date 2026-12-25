@@ -3,8 +3,8 @@
 These rules apply to everyone who changes this repository. Other documents link here and
 do not repeat them.
 
-Checks marked "CI" arrive with the Python foundation in the next pull request. Until then
-the reviewer checks those rules.
+Run `make check` before you report that work is done. CI runs it too, together
+with the Git hooks on all files, `make secrets` and, when dependencies change, `make audit`.
 
 ## Working method
 
@@ -43,10 +43,11 @@ the reviewer checks those rules.
     request.
 12. For each new direct dependency, record its purpose, license, maintenance state and
     security check result. Check: pull request description and dependency audit in CI.
-13. Pin tools by version. Pin external GitHub Actions with a
-    [workflow lockfile](https://docs.github.com/en/actions/reference/security/secure-use),
-    or by full commit SHA where a lockfile cannot be used. Confirm that the SHA belongs to
-    the action's own repository, not to a fork. Check: CI and review.
+13. Pin tools by version. Pin external GitHub Actions by full commit SHA with the version in
+    a comment, as
+    [GitHub describes](https://docs.github.com/en/actions/reference/security/secure-use).
+    Confirm that the SHA belongs to the action's own repository, not to a fork. Check:
+    `tests/test_workflows.py` for the format, review for the origin.
 14. Do not claim a speedup without a reproducible measurement: command, versions, machine
     and data. Check: measurement files in the pull request.
 
@@ -54,8 +55,9 @@ the reviewer checks those rules.
 
 15. New behavior comes with a test. A bug fix comes with a test that fails without the fix.
     Check: CI and review.
-16. Tests do not use real external systems, production data or secrets by default. Check:
-    tests pass without network access or credentials.
+16. Tests do not use real external systems, production data or secrets by default. The tests
+    of the template itself only download packages from PyPI and hooks from GitHub. Check:
+    created projects block the network in tests.
 17. A failed check returns a nonzero exit code. Do not hide CI errors. Critical checks have
     a negative test that proves they can fail. Check: CI and review.
 18. Local and CI checks use the same commands. Supported systems are macOS ARM64 and Linux
@@ -65,6 +67,26 @@ the reviewer checks those rules.
 
 19. Keep secrets out of the repository. `.env.example` contains only empty or invented
     values. Check: gitleaks before commit and in CI.
+20. Secrets in settings use `SecretStr`. Their values never reach logs or error messages,
+    including errors about invalid values. Check: tests in every created project.
+
+## Trust in checks
+
+21. A skipped or expected-to-fail test is a failure. A profile that needs an exception adds
+    it with a reason. Check: `template/tests/no_skips.py`.
+22. A check that finds nothing to check fails. An unknown setting of a tool fails too. Check:
+    `make test-gates`.
+23. A suppressed warning names the rule code and the reason. Check: Ruff and ty for the code,
+    review for the reason.
+24. Temporary files and merge leftovers are not committed. Check: Git hooks and CI.
+
+## Review
+
+25. A branch is reviewed and its CI is green before a pull request exists. The repository
+    owner opens the pull request. By then the branch is one commit with the reviewed
+    content. Check: the owner.
+26. Files for single tools, such as `CLAUDE.md`, contain only a reference to this file. Check:
+    review.
 
 ## Loading this file
 
