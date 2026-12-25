@@ -1,0 +1,55 @@
+"""Settings from environment variables and a local .env file."""
+
+from typing import Literal, get_args, get_origin
+
+from pydantic import ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class SettingsError(Exception):
+    """Settings are invalid. The message never contains values from the environment."""
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="{{ package_name | upper }}_",
+        hide_input_in_errors=True,
+    )
+
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+    log_format: Literal["console", "json"] = "console"
+
+
+def _describe(settings_type: type[BaseSettings], location: tuple[int | str, ...]) -> str:
+    """Describe a problem using only names and values written in the settings class.
+
+    Messages, error types and nested locations can come from validators or from the input,
+    so they can contain a secret. Only the name of a declared setting is safe.
+    """
+    fields = settings_type.model_fields
+    if not location:
+        return "the settings do not fit together"
+    name = str(location[0])
+    if name not in fields:
+        return f"unknown setting, known: {', '.join(fields)}"
+    annotation = fields[name].annotation
+    if get_origin(annotation) is Literal:
+        return f"{name}: must be one of {', '.join(map(str, get_args(annotation)))}"
+    return f"{name}: invalid value or missing"
+
+
+def load_settings[T: BaseSettings](settings_type: type[T]) -> T:
+    """Read settings or raise SettingsError without the invalid values."""
+    try:
+        return settings_type()
+    except ValidationError as error:
+        locations = [
+            item["loc"]
+            for item in error.errors(include_input=False, include_context=False, include_url=False)
+        ]
+        problems = dict.fromkeys(_describe(settings_type, location) for location in locations)
+    except Exception as error:  # Any other error can also contain a value.
+        problems = {f"cannot read them ({type(error).__name__})": None}
+    # Raised outside the except block, so the original error with the values is not attached.
+    raise SettingsError(f"Invalid settings: {'; '.join(problems)}")

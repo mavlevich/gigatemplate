@@ -1,0 +1,143 @@
+import json
+import shutil
+import traceback
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic_core import PydanticCustomError
+
+from {{ package_name }}.settings import Settings, SettingsError, load_settings
+
+PROJECT = Path(__file__).parents[1]
+SECRET = "not-a-real-secret"  # noqa: S105 (invented value for the leak tests)
+
+
+class SettingsWithSecret(Settings):
+    token: SecretStr
+
+
+class SettingsWithLongSecret(Settings):
+    token: SecretStr = Field(min_length=100)
+
+
+class SettingsWithCustomCheck(Settings):
+    token: SecretStr
+
+    @field_validator("token")
+    @classmethod
+    def reject(cls, value: SecretStr) -> SecretStr:
+        raise ValueError(f"unexpected token {value.get_secret_value()}")
+
+
+class SettingsWithCustomError(Settings):
+    token: SecretStr
+
+    @field_validator("token")
+    @classmethod
+    def reject(cls, value: SecretStr) -> SecretStr:
+        context = {"value": value.get_secret_value()}
+        raise PydanticCustomError("missing", "bad token {value}", context)
+
+
+class SettingsWithBrokenCheck(Settings):
+    token: SecretStr
+
+    @field_validator("token")
+    @classmethod
+    def reject(cls, value: SecretStr) -> SecretStr:
+        raise KeyError(value.get_secret_value())
+
+
+class SettingsWithNumber(Settings):
+    token: int
+
+
+class SettingsWithJson(Settings):
+    token: dict[str, str]
+
+
+class Nested(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limits: dict[str, int] = {}
+
+
+class SettingsWithNestedModel(Settings):
+    token: Nested
+
+
+def test_example_file_is_valid() -> None:
+    # Tests run in an empty directory, see conftest.py.
+    shutil.copy(PROJECT / ".env.example", ".env")
+
+    assert load_settings(Settings) == Settings(log_level="info", log_format="console")
+
+
+def test_typo_in_env_file_is_reported() -> None:
+    Path(".env").write_text("{{ package_name | upper }}_LOG_LEVLE=debug\n")
+
+    with pytest.raises(SettingsError, match="unknown setting, known: log_level, log_format"):
+        load_settings(Settings)
+
+
+def test_error_names_the_setting_and_allowed_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_LOG_FORMAT", "xml")
+
+    with pytest.raises(SettingsError, match="log_format: must be one of console, json"):
+        load_settings(Settings)
+
+
+def test_valid_secret_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_TOKEN", SECRET)
+
+    settings = load_settings(SettingsWithSecret)
+
+    assert settings.token.get_secret_value() == SECRET
+    assert SECRET not in f"{settings} {settings!r} {settings.model_dump_json()}"
+
+
+@pytest.mark.parametrize(
+    "settings_type",
+    [
+        SettingsWithLongSecret,
+        SettingsWithCustomCheck,
+        SettingsWithCustomError,
+        SettingsWithBrokenCheck,
+        SettingsWithNumber,
+        SettingsWithJson,
+    ],
+)
+def test_invalid_secret_is_not_in_the_error(
+    settings_type: type[Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_TOKEN", SECRET)
+
+    with pytest.raises(SettingsError) as caught:
+        load_settings(settings_type)
+
+    assert SECRET not in "".join(traceback.format_exception(caught.value))
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "value", [{"limits": {SECRET: "x"}}, {SECRET: 1}], ids=["key of a dictionary", "unknown field"]
+)
+def test_secret_in_a_key_is_not_in_the_error(
+    value: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("{{ package_name | upper }}_TOKEN", json.dumps(value))
+
+    with pytest.raises(SettingsError, match="token: invalid value") as caught:
+        load_settings(SettingsWithNestedModel)
+
+    assert SECRET not in str(caught.value)
+
+
+def test_secret_in_a_setting_name_is_not_in_the_error() -> None:
+    Path(".env").write_text(f"{{ package_name | upper }}_{SECRET}=1\n")
+
+    with pytest.raises(SettingsError, match="unknown setting") as caught:
+        load_settings(Settings)
+
+    assert SECRET not in str(caught.value).lower()

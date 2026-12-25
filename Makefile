@@ -1,13 +1,41 @@
-.PHONY: dev test lint build
+.DEFAULT_GOAL := help
+.PHONY: help setup check lint test-template test-gates fix lock upgrade audit secrets
 
-dev:
-	@echo "Not implemented yet"
+help: ## Show the commands
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-14s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-test:
-	@echo "Not implemented yet"
+setup: ## Install dependencies and Git hooks
+	uv sync --locked
+	uv run --locked pre-commit install --install-hooks
 
-lint:
-	@echo "Not implemented yet"
+check: lint test-template test-gates ## Run lint, types and all tests
 
-build:
-	@echo "Not implemented yet"
+lint: ## Check the code of the template itself
+	uv lock --check
+	uv run --locked ruff format --check .
+	uv run --locked ruff check .
+	uv run --locked ty check
+
+test-template: ## Create projects, check and update them
+	uv run --locked pytest -m "not gates"
+
+test-gates: ## Break projects on purpose and expect failures
+	uv run --locked pytest -m gates
+
+fix: ## Format the code and apply safe lint fixes
+	uv run --locked ruff check --fix .
+	uv run --locked ruff format .
+
+lock: ## Update both lock files after a change of dependencies
+	uv lock
+	uv run --locked python scripts/create_project.py
+
+upgrade: ## Upgrade all dependencies
+	uv lock --upgrade
+	uv run --locked python scripts/create_project.py --upgrade
+
+audit: ## Check packages of the template and of the tested project
+	uv run --locked python template/scripts/audit.py uv.lock tests/example-project/uv.lock
+
+secrets: ## Search the whole Git history for secrets
+	uv run --locked pre-commit run gitleaks-history --hook-stage manual --all-files

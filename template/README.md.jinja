@@ -1,0 +1,55 @@
+# {{ project_name }}
+
+{{ description }}
+
+## Quickstart
+
+Requires Git, make and [uv](https://docs.astral.sh/uv/) 0.14 or newer.
+
+```sh
+git init
+make setup
+make check
+uv run {{ project_name }} hello Ada
+```
+
+Run `git init` only in a new project. The first `make setup` creates `uv.lock`. Commit it.
+Later runs use the locked versions and stop if `uv.lock` does not match `pyproject.toml`.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `make setup` | Install dependencies and Git hooks |
+| `make check` | Check the lock file, format, lint, types and tests |
+| `make fix` | Format the code and apply safe lint fixes |
+| `make lock` | Update `uv.lock` after a change in `pyproject.toml` |
+| `make upgrade` | Upgrade all dependencies |
+| `make audit` | Check locked packages for known vulnerabilities |
+| `make secrets` | Search the Git history for secrets |
+
+CI runs `make check`, the Git hooks on all files, `make secrets` and, when dependencies change,
+`make audit`.
+
+## Settings
+
+Settings come from environment variables or a local `.env` file. `.env.example` lists them.
+An invalid value stops the program at startup.
+
+## Tests
+
+Tests cannot open network connections. The block covers the test process itself, not the
+programs it starts. A skipped or expected-to-fail test fails the run.
+
+## Template updates
+
+This project was created with [Copier](https://copier.readthedocs.io/). To apply a newer
+template version, commit your work and run:
+
+```sh
+uvx copier update
+make lock
+make check
+```
+
+Copier marks lines changed on both sides as conflicts. Do not edit `.copier-answers.yml`.

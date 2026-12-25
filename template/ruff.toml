@@ -1,0 +1,29 @@
+line-length = 100
+target-version = "py314"
+
+[lint]
+select = [
+    "ANN",  # type annotations
+    "B",    # likely bugs
+    "DTZ",  # dates without a time zone
+    "E",
+    "ERA",  # commented-out code
+    "F",
+    "I",    # import order
+    "ICN",
+    "N",    # naming
+    "PGH",  # suppressions without a rule code
+    "PT",   # pytest style
+    "PTH",  # pathlib instead of os.path
+    "RET",
+    "RUF",
+    "S",    # security
+    "SIM",
+    "T20",  # print
+    "UP",
+    "W",
+]
+
+[lint.per-file-ignores]
+"scripts/*" = ["T201"]
+"tests/*" = ["S101"]

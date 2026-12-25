@@ -1,0 +1,51 @@
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+description = "{{ description }}"
+readme = "README.md"
+requires-python = ">=3.14"
+authors = [{ name = "{{ author_name }}"{% if author_email %}, email = "{{ author_email }}"{% endif %} }]
+dependencies = [
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "structlog>=26.1",
+    "typer>=0.29",
+]
+
+[project.scripts]
+{{ project_name }} = "{{ package_name }}.cli:app"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.178",
+    "pip-audit>=2.10",
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "pytest-socket>=0.8",
+    "ruff>=0.17",
+    "ty>=1.5",
+]
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.14"
+
+[tool.uv.build-backend]
+module-name = "{{ package_name }}"
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+addopts = ["--disable-socket"]
+
+[tool.ty.src]
+include = ["src", "tests", "scripts"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
