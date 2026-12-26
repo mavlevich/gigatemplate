@@ -1,0 +1,29 @@
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
+
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base
+
+FROM base AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+# Dependencies change less often than the code, so they get their own layer.
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project
+COPY README.md ./
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable
+
+FROM base
+COPY --from=build /app/.venv /app/.venv
+WORKDIR /app
+USER 10001:10001
+ENV PYTHONUNBUFFERED=1
+ENV {{ package_name | upper }}_HOST=0.0.0.0 {{ package_name | upper }}_LOG_FORMAT=json
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+    CMD ["/app/.venv/bin/{{ project_name }}", "healthcheck"]
+# No shell in between, so the server gets the signal to stop.
+ENTRYPOINT ["/app/.venv/bin/{{ project_name }}"]
+CMD ["serve"]

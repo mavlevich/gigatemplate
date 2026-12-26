@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from create_project import EXAMPLE_LOCK, create_project
+from create_project import EXAMPLE_LOCKS, create_project
 from helpers import copy_template
 
 pytest_plugins = ["no_skips"]
@@ -15,13 +15,17 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def locked_project(template: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def locked_project(
+    request: pytest.FixtureRequest, template: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
     """A new project with the lock file that the audit checks.
 
     Do not change it, use the project fixture instead.
     """
-    project = create_project(tmp_path_factory.mktemp("created") / "project", template)
-    shutil.copy(EXAMPLE_LOCK, project)
+    profile = getattr(request, "param", "python-cli")
+    project = tmp_path_factory.mktemp("created") / "project"
+    create_project(project, template, {"profile": profile})
+    shutil.copy(EXAMPLE_LOCKS[profile], project)
     return project
 
 

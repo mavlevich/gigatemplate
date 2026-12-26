@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from create_project import EXAMPLE_LOCK
+from create_project import EXAMPLE_LOCKS
 from helpers import ROOT, run_ok
 
 WORKFLOWS = [*ROOT.glob(".github/workflows/*"), *ROOT.glob("template/.github/workflows/*")]
@@ -42,6 +42,16 @@ def test_one_commit_in_a_pull_request_runs_once(path: Path) -> None:
         "push": {"branches": ["main"]},
         "pull_request": None,
         "workflow_dispatch": None,
+    }
+
+
+def test_project_with_a_dockerfile_has_to_check_the_image() -> None:
+    path = ROOT / "template" / ".github" / "workflows" / "ci.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["check"]["steps"]
+
+    assert steps[-1] == {
+        "if": "hashFiles('Dockerfile') != ''",
+        "run": "uv run --locked python scripts/check_image.py",
     }
 
 
@@ -82,4 +92,6 @@ def test_hooks_are_the_same_in_new_projects() -> None:
 def test_audit_checks_the_versions_that_the_tests_install() -> None:
     command = run_ok("make", "--dry-run", "audit", cwd=ROOT)
 
-    assert command.split()[-2:] == ["uv.lock", str(EXAMPLE_LOCK.relative_to(ROOT))]
+    names = command.split("audit.py", 1)[1].split()
+    checked = {path for name in names for path in ROOT.glob(name)}
+    assert checked == {ROOT / "uv.lock", *EXAMPLE_LOCKS.values()}

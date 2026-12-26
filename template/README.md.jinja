@@ -12,6 +12,14 @@ make setup
 make check
 uv run {{ project_name }} hello Ada
 ```
+{%- if profile == 'backend-api' %}
+
+Start the API and open <http://127.0.0.1:8000/docs>:
+
+```sh
+uv run {{ project_name }} serve --reload
+```
+{%- endif %}
 
 Run `git init` only in a new project. The first `make setup` creates `uv.lock`. Commit it.
 Later runs use the locked versions and stop if `uv.lock` does not match `pyproject.toml`.
@@ -37,10 +45,63 @@ CI runs `make check`, the Git hooks on all files, `make secrets` and, when depen
 Settings come from environment variables or a local `.env` file. `.env.example` lists them.
 An invalid value stops the program at startup.
 
+The log shows the type of an error and the places in the code, but not its message, because it
+can hold a secret. Do not put `str(error)` into a log line.
+{%- if profile == 'backend-api' %}
+
+## API
+
+`api.py` builds the application, `server.py` runs it with [Granian](https://github.com/emmett-framework/granian).
+Add a router next to `health.py` and include it in `api.py`.
+
+- `/health` tells that the process is alive.
+- Every error has the type `application/problem+json` with a title, a status and the request ID.
+  An invalid request also gets a list `errors` with a `location` and a `code`. A key that the
+  schema does not declare is shown as `*`. Values are neither returned nor logged. The detail
+  of an `HTTPException` is returned, so write it for the client.
+- Messages of other packages can hold a secret too. The log has only the logger, the level and
+  the place in the code, except for the fixed texts in `_SAFE_MESSAGES` in `server.py`.
+- Every response has a new `X-Request-ID`. The log lines of the request have the same ID.
+- After `REQUEST_TIMEOUT` a request is cancelled and gets the status 503. If the response has
+  already started, the connection is closed. Background tasks of a request count too.
+- Python cancels at the next `await`. The client waits longer than the limit when a handler
+  computes without `await`, catches `CancelledError` and goes on, or runs in a thread. So write
+  handlers with `async def` and let `CancelledError` pass.
+- A library without `async` blocks all other requests when an `async def` handler calls it.
+  Call it with `await run_in_threadpool(...)` from `fastapi.concurrency`. The thread goes on
+  after the time limit, so give the library its own.
+- Behind a reverse proxy, the application sees the address and the protocol of the proxy. Wrap it
+  in `load_app` with `wrap_asgi_with_proxy_headers` from `granian.utils.proxies` and list the
+  trusted proxies.
+- `openapi.json` is the schema of the API. After a change, run
+  `uv run {{ project_name }} openapi > openapi.json`.
+
+**There is no login, no rate limit and no limit of the request size. Add what you need before you
+open the API to others.**
+
+## Docker
+
+```sh
+docker build --tag {{ project_name }} .
+docker run --rm --publish 127.0.0.1:8000:8000 {{ project_name }}
+```
+
+`uv run python scripts/check_image.py` builds the image, starts it on another port, waits
+until Docker calls it healthy and stops it. CI does the same. Docker runs `healthcheck`, which
+asks the port from the settings.
+
+When the server stops, it finishes running requests. Docker has to wait longer than
+`SHUTDOWN_TIMEOUT`, but waits only 10 seconds by default: `docker stop --time 45`.
+{%- endif %}
+
 ## Tests
 
 Tests cannot open network connections. The block covers the test process itself, not the
 programs it starts. A skipped or expected-to-fail test fails the run.
+{%- if profile == 'backend-api' %}
+
+`test_server.py` starts the real server and may connect to `127.0.0.1`.
+{%- endif %}
 
 ## Dependencies
 

@@ -1,0 +1,185 @@
+"""Start the real server and stop it."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import httpx2
+import pytest
+from typer.testing import CliRunner
+
+from {{ package_name }}.cli import app
+from {{ package_name }}.settings import Settings, SettingsError, load_settings
+
+pytestmark = pytest.mark.allow_hosts(["127.0.0.1"])
+
+SECRET = "not-a-real-secret"  # noqa: S105 (invented value for the leak tests)
+PREFIX = "{{ package_name | upper }}_"
+SERVER = Path(__file__).with_name("server_for_tests.py")
+
+
+class Server:
+    def __init__(self, log: Path, *options: str) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        settings = {
+            "LOG_FORMAT": "json",
+            "PORT": str(port),
+            "REQUEST_TIMEOUT": "2",
+            "SHUTDOWN_TIMEOUT": "5",
+        }
+        self.log = log
+        # Without trust_env a proxy from the environment would get the requests.
+        self.client = httpx2.Client(
+            base_url=f"http://127.0.0.1:{port}", timeout=10, trust_env=False
+        )
+        with log.open("w") as output:
+            self.process = subprocess.Popen(  # noqa: S603 (fixed command, no shell)
+                [sys.executable, str(SERVER), *options],
+                env=os.environ | {PREFIX + name: value for name, value in settings.items()},
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+
+    def wait_for_log(self, event: str, times: int = 1) -> None:
+        deadline = time.monotonic() + 20
+        while self.log.read_text().count(event) < times:
+            assert self.process.poll() is None, self.log.read_text()
+            assert time.monotonic() < deadline, self.log.read_text()
+            time.sleep(0.05)
+
+    def stop(self) -> int:
+        self.process.terminate()
+        return self.process.wait(timeout=20)
+
+
+@pytest.fixture
+def server(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Server]:
+    # The log is outside the current directory, because a reload watches the directory.
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    os.chdir(watched)
+    server = Server(tmp_path / "server.log", *getattr(request, "param", ()))
+    try:
+        server.wait_for_log("Started worker")
+        yield server
+    finally:
+        server.process.kill()
+        server.process.wait()
+        server.client.close()
+
+
+def test_server_starts_and_stops(server: Server) -> None:
+    assert server.client.get("/health").json() == {"status": "ok"}
+
+    assert server.stop() == 0
+
+    events = [json.loads(line)["event"] for line in server.log.read_text().splitlines()]
+    assert events.index("application started") < events.index("request")
+    assert events.index("request") < events.index("application stopped")
+
+
+@pytest.mark.parametrize(("seconds", "status"), [(1, 200), (60, 503)])
+def test_running_request_gets_an_answer_during_the_shutdown(
+    seconds: int, status: int, server: Server
+) -> None:
+    with ThreadPoolExecutor() as threads:
+        answer = threads.submit(server.client.get, "/slow", params={"seconds": seconds})
+        server.wait_for_log("slow request started")
+
+        code = server.stop()
+
+    assert answer.result().status_code == status
+    assert code == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "event"),
+    [
+        ("/fail", 500, "request failed"),
+        ("/lost", 200, "Task exception was never retrieved"),
+        ("/library", 200, "message of another package"),
+        ("/own", 200, "operation failed"),
+        ("/callback", 200, "asyncio/events.py"),
+        ("/thread", 200, "thread failed"),
+        ("/ignored", 200, "error ignored"),
+    ],
+)
+def test_secret_stays_inside(path: str, status: int, event: str, server: Server) -> None:
+    response = server.client.get(path, params={"secret": SECRET})
+    server.wait_for_log(event)
+    server.stop()
+
+    assert response.status_code == status
+    assert SECRET not in response.text
+    log = server.log.read_text()
+    assert ("some.library" if path == "/library" else "RuntimeError") in log
+    assert SECRET not in log
+
+
+@pytest.mark.parametrize(
+    ("target", "event", "place"),
+    [
+        ("load_app_that_cannot_be_created", "application not created", "in make_app"),
+        ("load_app_that_cannot_be_imported", "application not created", "in <module>"),
+        ("load_app_that_cannot_start", "ASGI lifespan startup failed", "in fail"),
+    ],
+)
+def test_secret_in_an_error_at_the_start_stays_inside(
+    target: str, event: str, place: str, tmp_path: Path
+) -> None:
+    server = Server(tmp_path / "server.log", target)
+    try:
+        code = server.process.wait(timeout=20)
+    finally:
+        server.process.kill()
+        server.client.close()
+
+    log = server.log.read_text()
+    assert code == 1, log
+    assert event in log
+    assert "RuntimeError" in log
+    assert place in log
+    assert SECRET not in log
+
+
+@pytest.mark.parametrize("port", ["0", "65536"])
+def test_port_that_does_not_exist_is_rejected(port: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PREFIX + "PORT", port)
+
+    with pytest.raises(SettingsError, match="port: invalid value"):
+        load_settings(Settings)
+
+
+def test_healthcheck_asks_the_configured_port(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(PREFIX + "PORT", str(server.client.base_url.port))
+    # Without NO_PROXY, a request that respects the proxy fails.
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+
+    healthy = CliRunner().invoke(app, ["healthcheck"])
+    server.stop()
+    stopped = CliRunner().invoke(app, ["healthcheck"])
+
+    assert healthy.exit_code == 0, healthy.output
+    assert stopped.exit_code == 1
+    assert "No healthy answer" in stopped.output
+
+
+@pytest.mark.parametrize("server", [["--reload"]], indirect=True, ids=["reload"])
+def test_change_in_the_code_restarts_the_application(server: Server) -> None:
+    Path("module.py").write_text("NUMBER = 1\n")
+
+    server.wait_for_log("application started", times=2)
+
+    assert server.client.get("/health").status_code == 200

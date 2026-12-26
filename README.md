@@ -10,15 +10,16 @@ GigaTemplate has two purposes:
 
 ## Status
 
-The first profile, `python-cli`, works on macOS ARM64 and Linux AMD64. `v0.1.0` is
-the first release.
+The profiles `python-cli` and `backend-api` work on macOS ARM64 and Linux AMD64. `v0.1.0` is
+the first release, it has only `python-cli`.
 
 | Part | Status |
 |---|---|
 | Strategy, architecture and engineering rules | Available |
 | Profile `python-cli` | Available |
-| Profile `data-research` | Next |
-| Python API | Planned |
+| Profile `backend-api`: FastAPI, Granian, Docker | Available |
+| Database for `backend-api` | Next |
+| Profile `data-research` | Planned |
 | TypeScript backend | Planned |
 | Web | Planned |
 | AI | Planned |
@@ -42,8 +43,13 @@ make setup
 make check
 ```
 
-The project gets a command line program, settings, logging, tests, Git hooks and CI. Its own
-README explains the commands.
+Copier asks for a profile:
+
+- `python-cli`: a command line program, settings, logging, tests, Git hooks and CI.
+- `backend-api`: the same and an HTTP API with a Docker image. It has no database yet.
+
+The README of the project explains the commands. A `python-cli` project can become a
+`backend-api` one: `uvx copier update --data profile=backend-api`. The way back is refused.
 
 To apply a newer template version, commit your work, run `uvx copier update` in the project
 and review the result as a normal pull request. Updates go from one tagged version to the next,
@@ -55,11 +61,11 @@ A created project is not a fork. It has its own Git history and its own lockfile
 
 1. Strategy and engineering rules. Done.
 2. Profile `python-cli`, released as `v0.1.0`.
-3. Profile `data-research`. It also adds the choice of a profile and tests an update from
-   `v0.1.0`.
-4. Further profiles and Benchmark Lab, one small pull request at a time.
+3. Profile `backend-api`: the API first, then PostgreSQL with migrations.
+4. Profile `data-research`.
+5. Further profiles and Benchmark Lab, one small pull request at a time.
 
-The order after `v0.1.0` depends on what real projects need first.
+The order after `backend-api` depends on what real projects need first.
 
 ## Work on the template
 
@@ -70,8 +76,8 @@ make check
 
 `make check` runs `make lint`, `make test-template` and `make test-gates`. The last one breaks
 a new project in many ways and expects its checks to fail. CI also runs the Git hooks on all
-files, `make secrets` and, when dependencies change, `make audit`. `make help` lists all
-commands.
+files, `make secrets`, `make test-image`, which needs Docker, and, when dependencies change,
+`make audit`. `make help` lists all commands.
 
 ## Documents
 

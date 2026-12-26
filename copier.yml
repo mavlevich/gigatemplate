@@ -2,6 +2,24 @@ _min_copier_version: "9.19.0"
 _subdirectory: template
 _answers_file: .copier-answers.yml
 
+# Files of a profile. Paths are those of the new project.
+_exclude:
+  - |
+    {% if profile != 'backend-api' %}
+    /.dockerignore
+    /Dockerfile
+    /openapi.json
+    /scripts/check_image.py
+    /src/*/api.py
+    /src/*/errors.py
+    /src/*/health.py
+    /src/*/middleware.py
+    /src/*/server.py
+    /tests/server_for_tests.py
+    /tests/test_api.py
+    /tests/test_server.py
+    {% endif %}
+
 # Not a question. A project with the name of a package that it installs cannot be locked.
 # tests/test_template.py compares the list with the lock file of the example project.
 installed_packages:
@@ -26,7 +44,7 @@ taken_modules:
   when: false
   default: [
     boolean, cyclonedx, dev, dotenv, markdown_it, packageurl, packaging_legacy_version, py,
-    requirements, yaml,
+    opentelemetry, requirements, yaml,
     abc, annotationlib, antigravity, argparse, array, ast, asyncio, atexit, base64, bdb,
     binascii, bisect, builtins, bz2, calendar, cmath, cmd, code, codecs, codeop,
     collections, colorsys, compileall, compression, concurrent, configparser, contextlib,
@@ -48,6 +66,31 @@ taken_modules:
     unittest, urllib, uuid, venv, warnings, wave, weakref, webbrowser, winreg, winsound,
     wsgiref, xml, xmlrpc, zipapp, zipfile, zipimport, zlib, zoneinfo]
 
+# The same for packages that only the profile backend-api installs.
+installed_api_packages:
+  type: yaml
+  when: false
+  default: [
+    anyio, fastapi, granian, h11, httpcore2, httpx2, httpx2-jsfetch, opentelemetry-api,
+    starlette, truststore,
+    watchfiles]
+
+profile:
+  type: str
+  help: What to create
+  choices:
+    Command line tool: python-cli
+    HTTP API with FastAPI and Granian: backend-api
+  default: python-cli
+  # The file with the answers keeps the current profile under a second name, because a new
+  # answer hides the old one. A project without this name has the profile python-cli.
+  validator: >-
+    {% if saved_profile is defined and saved_profile == 'backend-api'
+      and profile != 'backend-api' %}
+    A project with the profile backend-api cannot go back to python-cli. Delete the files
+    of the API by hand or create a new project.
+    {% endif %}
+
 project_name:
   type: str
   help: Project name, used as the distribution and command name (for example price-tools)
@@ -56,7 +99,8 @@ project_name:
     Use lowercase letters, digits and single hyphens. Start with a letter.
     {% elif project_name | length > 40 %}
     Use at most 40 characters.
-    {% elif project_name in installed_packages %}
+    {% elif project_name in installed_packages
+      or (profile == 'backend-api' and project_name in installed_api_packages) %}
     The project installs a package with this name.
     {% endif %}
 
@@ -76,14 +120,16 @@ package_name:
       'try', 'type', 'while', 'with', 'yield'] %}
     This is a Python keyword.
     {% elif package_name in taken_modules or package_name in ['scripts', 'test', 'tests']
-      or package_name | replace('_', '-') in installed_packages %}
+      or package_name | replace('_', '-') in installed_packages
+      or (profile == 'backend-api'
+        and package_name | replace('_', '-') in installed_api_packages) %}
     This name hides a module that the project uses.
     {% endif %}
 
 description:
   type: str
   help: One sentence about the project
-  default: A Python command line tool.
+  default: "{{ 'An HTTP API.' if profile == 'backend-api' else 'A Python command line tool.' }}"
   validator: >-
     {% if not description or description | regex_search('[\x00-\x1f\x7f"\\\\]') %}
     Use one line without double quotes, backslashes and control characters.

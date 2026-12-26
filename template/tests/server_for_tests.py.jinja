@@ -1,0 +1,115 @@
+"""The real server with extra routes. test_server.py starts this file as a program."""
+
+import asyncio
+import logging
+import sys
+import threading
+from typing import TYPE_CHECKING
+from unittest.mock import patch
+
+import structlog
+
+from {{ package_name }}.server import load_app, serve
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+log = structlog.get_logger()
+
+
+def load_test_app() -> FastAPI:
+    app = load_app()
+
+    @app.get("/slow")
+    async def slow(seconds: float) -> str:
+        log.info("slow request started")
+        await asyncio.sleep(seconds)
+        return "done"
+
+    @app.get("/fail")
+    async def fail(secret: str) -> None:
+        raise RuntimeError(secret)
+
+    @app.get("/lost")
+    async def lost(secret: str) -> None:
+        """Fail in a task that nobody waits for."""
+
+        async def fail_later() -> None:
+            raise RuntimeError(secret)
+
+        task = asyncio.create_task(fail_later())
+        await asyncio.sleep(0)
+        del task
+
+    @app.get("/library")
+    async def library(secret: str) -> None:
+        """Log like another package that writes a value into its message."""
+        logging.getLogger("some.library").error("bad token %s", secret)
+        # A text like those of the server, but from another logger.
+        logging.getLogger("some.library").error("Listening at: https://test/?token=%s", secret)
+        logging.getLogger("some.library").error("Listening at: http://%s", secret)
+        logging.getLogger("_granian").error("Listening at: http://test/?token=%s", secret)
+        # Too few values, so the logging module itself reports an error.
+        logging.getLogger("some.library").error("%s %s", secret)
+
+    @app.get("/own")
+    async def own(secret: str) -> None:
+        try:
+            raise RuntimeError(secret)
+        except RuntimeError:
+            log.exception("operation failed")
+
+    @app.get("/callback")
+    async def callback(secret: str) -> None:
+        """In the debug mode asyncio adds the arguments to the first line of its message."""
+
+        def fail_later(secret: str) -> None:
+            raise RuntimeError(secret)
+
+        loop = asyncio.get_running_loop()
+        loop.set_debug(True)
+        loop.call_soon(fail_later, secret)
+        await asyncio.sleep(0)
+        loop.set_debug(False)
+
+    @app.get("/thread")
+    async def thread(secret: str) -> None:
+        def fail_in_a_thread() -> None:
+            raise RuntimeError(secret)
+
+        threading.Thread(target=fail_in_a_thread).start()
+
+    @app.get("/ignored")
+    async def ignored(secret: str) -> None:
+        class Resource:
+            def __del__(self) -> None:
+                raise RuntimeError(secret)
+
+        Resource()
+
+    return app
+
+
+def fail(*_arguments: object) -> None:
+    raise RuntimeError("not-a-real-secret")
+
+
+def load_app_that_cannot_be_created() -> FastAPI:
+    with patch("{{ package_name }}.api.create_app", fail):
+        return load_app()
+
+
+def load_app_that_cannot_be_imported() -> FastAPI:
+    # health.py creates a router when it is imported.
+    with patch("fastapi.APIRouter", fail):
+        return load_app()
+
+
+def load_app_that_cannot_start() -> FastAPI:
+    with patch("{{ package_name }}.api.lifespan", fail):
+        return load_app()
+
+
+if __name__ == "__main__":
+    target = next((name for name in sys.argv[1:] if name.startswith("load_")), "load_test_app")
+    serve(target=f"server_for_tests:{target}", reload="--reload" in sys.argv)

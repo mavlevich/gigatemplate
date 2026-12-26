@@ -1,0 +1,265 @@
+import asyncio
+import contextlib
+import inspect
+import json
+from collections.abc import AsyncGenerator, Iterator, MutableMapping
+from pathlib import Path
+from typing import Annotated, Any
+
+import httpx2
+import pytest
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.testclient import TestClient
+from pydantic import BaseModel, ConfigDict
+from structlog.contextvars import merge_contextvars
+from structlog.testing import capture_logs
+
+from {{ package_name }}.api import create_app
+from {{ package_name }}.logs import hide_error_text
+from {{ package_name }}.middleware import ResponseAbortedError
+from {{ package_name }}.settings import Settings
+
+PROJECT = Path(__file__).parents[1]
+SECRET = "not-a-real-secret"  # noqa: S105 (invented value for the leak tests)
+
+
+class Order(BaseModel):
+    amount: int
+    parts: dict[str, int] = {}
+
+
+class StrictOrder(Order):
+    model_config = ConfigDict(extra="forbid")
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    app = create_app(Settings(request_timeout=1, shutdown_timeout=2))
+
+    @app.post("/orders")
+    async def add_order(order: Order) -> int:
+        return order.amount
+
+    @app.post("/strict-orders")
+    async def add_strict_order(orders: list[StrictOrder]) -> int:
+        return len(orders)
+
+    @app.post("/numbers")
+    async def add_numbers(numbers: dict[str, int]) -> int:
+        return len(numbers)
+
+    @app.get("/filter")
+    async def filter_orders(order: Annotated[StrictOrder, Query()]) -> int:
+        return order.amount
+
+    @app.get("/forbidden")
+    async def forbidden() -> None:
+        raise HTTPException(403, "Ask an administrator.", {"X-Reason": "role"})
+
+    @app.get("/fail")
+    async def fail() -> None:
+        raise RuntimeError(SECRET) from ValueError(SECRET)
+
+    @app.get("/slow")
+    async def slow() -> None:
+        await asyncio.sleep(5)
+
+    @app.get("/stubborn")
+    async def stubborn() -> str:
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.sleep(5)
+        return "too late"
+
+    @app.get("/stream")
+    async def stream(slow: bool) -> StreamingResponse:
+        async def parts() -> AsyncGenerator[bytes]:
+            yield b"first"
+            if slow:
+                await asyncio.sleep(5)
+            raise RuntimeError(SECRET)
+
+        return StreamingResponse(parts())
+
+    @app.get("/background")
+    async def background(tasks: BackgroundTasks) -> str:
+        async def fail_after_the_response() -> None:
+            raise RuntimeError(SECRET)
+
+        tasks.add_task(fail_after_the_response)
+        return "done"
+
+    return app
+
+
+@pytest.fixture
+def client(app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def log() -> Iterator[list[MutableMapping[str, Any]]]:
+    with capture_logs(processors=[merge_contextvars, hide_error_text]) as lines:
+        yield lines
+
+
+def test_health(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert (response.status_code, response.json()) == (200, {"status": "ok"})
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "title"),
+    [
+        ("GET", "/missing", 404, "Not Found"),
+        ("DELETE", "/health", 405, "Method Not Allowed"),
+        ("GET", "/forbidden", 403, "Forbidden"),
+        ("POST", "/orders", 422, "Unprocessable Content"),
+        ("GET", "/fail", 500, "Internal Server Error"),
+        ("GET", "/slow", 503, "Service Unavailable"),
+        ("GET", "/stubborn", 503, "Service Unavailable"),
+    ],
+)
+def test_errors_have_one_format(
+    method: str,
+    path: str,
+    status: int,
+    title: str,
+    client: TestClient,
+    log: list[MutableMapping[str, Any]],
+) -> None:
+    response = client.request(method, path, json={"amount": SECRET})
+
+    problem = response.json()
+    assert response.status_code == problem["status"] == status
+    assert response.headers["Content-Type"] == "application/problem+json"
+    assert problem["title"] == title
+    assert problem["request_id"] == response.headers["X-Request-ID"]
+    assert SECRET not in response.text
+    requests = [line for line in log if line["event"] == "request"]
+    assert [line["status"] for line in requests] == [status]
+    assert {line["request_id"] for line in log if "request" in str(line["event"])} == {
+        problem["request_id"]
+    }
+    assert SECRET not in str(log)
+
+
+def test_error_keeps_what_the_client_needs(client: TestClient) -> None:
+    assert client.delete("/health").headers["Allow"] == "GET"
+    assert client.post("/orders", json={"amount": SECRET}).json()["errors"] == [
+        {"location": "body.amount", "code": "int_parsing"}
+    ]
+    forbidden = client.get("/forbidden")
+    assert forbidden.json()["detail"] == "Ask an administrator."
+    assert forbidden.headers["X-Reason"] == "role"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "errors"),
+    [
+        ("POST", "/numbers", {SECRET: "x"}, [("body.*", "int_parsing")]),
+        (
+            "POST",
+            "/orders",
+            {"amount": 1, "parts": {SECRET: "x"}},
+            [("body.parts.*", "int_parsing")],
+        ),
+        ("POST", "/strict-orders", [{"amount": 1, SECRET: 1}], [("body.0.*", "extra_forbidden")]),
+        (
+            "POST",
+            "/numbers",
+            {SECRET: "x", SECRET + "2": "x", SECRET + "3": None},
+            [("body.*", "int_parsing"), ("body.*", "int_type")],
+        ),
+        ("GET", f"/filter?amount=1&{SECRET}=1", None, [("query.*", "extra_forbidden")]),
+        ("GET", "/filter?amount=x", None, [("query.amount", "int_parsing")]),
+    ],
+)
+def test_invented_key_is_not_in_the_response(
+    method: str, path: str, body: object, errors: list[tuple[str, str]], client: TestClient
+) -> None:
+    response = client.request(method, path, json=body)
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {"location": location, "code": code} for location, code in errors
+    ]
+
+
+def test_cancelled_request_is_logged(app: FastAPI, log: list[MutableMapping[str, Any]]) -> None:
+    async def cancel() -> None:
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app), base_url="http://test"
+        ) as client:
+            request = asyncio.create_task(client.get("/slow"))
+            await asyncio.sleep(0.2)
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+
+    asyncio.run(cancel())
+
+    requests = [line for line in log if line["event"] == "request"]
+    assert [(line["route"], line["status"], line["aborted"]) for line in requests] == [
+        ("/slow", None, True)
+    ]
+
+
+def test_request_id_is_new_for_every_request(client: TestClient) -> None:
+    responses = [client.get("/health", headers={"X-Request-ID": "mine"}) for _ in range(2)]
+
+    assert len({"mine", *(response.headers["X-Request-ID"] for response in responses)}) == 3
+
+
+def test_log_has_the_route_and_no_input(
+    client: TestClient, log: list[MutableMapping[str, Any]]
+) -> None:
+    client.get("/health", params={"token": SECRET})
+    client.get(f"/{SECRET}")
+
+    assert [line["route"] for line in log if line["event"] == "request"] == ["/health", None]
+    assert SECRET not in str(log)
+
+
+@pytest.mark.parametrize(
+    ("slow", "event"), [(False, "request failed"), (True, "request timed out")]
+)
+def test_started_response_is_cut_off(
+    slow: bool, event: str, client: TestClient, log: list[MutableMapping[str, Any]]
+) -> None:
+    with pytest.raises(ResponseAbortedError):
+        client.get("/stream", params={"slow": slow})
+
+    assert event in {line["event"] for line in log}
+    assert [line["aborted"] for line in log if line["event"] == "request"] == [True]
+    assert SECRET not in str(log)
+
+
+def test_error_after_the_response_is_logged(
+    client: TestClient, log: list[MutableMapping[str, Any]]
+) -> None:
+    assert client.get("/background").status_code == 200
+
+    assert "request failed" in {line["event"] for line in log}
+    assert SECRET not in str(log)
+
+
+def test_handlers_are_async() -> None:
+    """The time limit cannot stop a handler without async, it runs in a thread."""
+    app = create_app(Settings())
+    routes = [context.original_route for context in iter_route_contexts(app.routes)]
+    handlers = [route.endpoint for route in routes if isinstance(route, APIRoute)]
+
+    assert handlers
+    assert [handler for handler in handlers if not inspect.iscoroutinefunction(handler)] == []
+
+
+def test_openapi_schema_is_up_to_date() -> None:
+    saved = json.loads((PROJECT / "openapi.json").read_text(encoding="utf-8"))
+
+    assert create_app(Settings()).openapi() == saved, (
+        "The API has changed. If this is intended, update openapi.json, see README.md."
+    )

@@ -26,6 +26,9 @@ jobs:
         with:
           version: "0.14.0"
       - run: make check
+      # Fails when there is a Dockerfile, but no script.
+      - if: hashFiles('Dockerfile') != ''
+        run: uv run --locked python scripts/check_image.py
 
   hygiene:
     runs-on: ubuntu-24.04

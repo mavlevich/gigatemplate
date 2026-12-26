@@ -8,20 +8,23 @@ from pathlib import Path
 import copier
 import pytest
 import yaml
-from create_project import EXAMPLE_LOCK, create_project
-from helpers import commit_all, run, run_ok
+from create_project import EXAMPLE_LOCKS, create_project
+from helpers import ROOT, commit_all, every_profile, run, run_ok
 
 
+@every_profile
 def test_new_project_passes_its_checks(project: Path) -> None:
     run_ok("make", "check", cwd=project)
 
 
+@every_profile
 def test_new_project_passes_its_hooks(project: Path) -> None:
     commit_all(project)
 
     run_ok("uv", "run", "--locked", "pre-commit", "run", "--all-files", cwd=project)
 
 
+@every_profile
 def test_no_template_syntax_is_left(locked_project: Path) -> None:
     for path in locked_project.rglob("*"):
         assert "{{" not in path.name
@@ -29,6 +32,7 @@ def test_no_template_syntax_is_left(locked_project: Path) -> None:
             assert "{{" not in path.read_text(encoding="utf-8"), path
 
 
+@every_profile
 def test_lock_belongs_to_the_current_template(project: Path) -> None:
     code, output = run("uv", "lock", "--check", cwd=project)
 
@@ -37,12 +41,19 @@ def test_lock_belongs_to_the_current_template(project: Path) -> None:
 
 def test_names_of_installed_packages_are_reserved(template: Path) -> None:
     questions = yaml.safe_load((template / "copier.yml").read_text(encoding="utf-8"))
-    packages = tomllib.loads(EXAMPLE_LOCK.read_text(encoding="utf-8"))["package"]
-    installed = {package["name"] for package in packages} - {"example-tool"}
+    installed = {
+        profile: {package["name"] for package in tomllib.loads(lock.read_text())["package"]}
+        - {"example-tool"}
+        for profile, lock in EXAMPLE_LOCKS.items()
+    }
+    names = set(questions["installed_packages"]["default"])
+    api_names = set(questions["installed_api_packages"]["default"])
 
-    assert installed - set(questions["installed_packages"]["default"]) == set()
+    assert installed["python-cli"] - names == set()
+    assert installed["backend-api"] - names == api_names
 
 
+@every_profile
 def test_names_of_importable_modules_are_reserved(project: Path, template: Path) -> None:
     script = (
         "import sys; from importlib.metadata import packages_distributions as installed; "
@@ -53,21 +64,29 @@ def test_names_of_importable_modules_are_reserved(project: Path, template: Path)
     )
     names = {name for name in modules if re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*", name)}
     questions = yaml.safe_load((template / "copier.yml").read_text(encoding="utf-8"))
-    packages = {name.replace("-", "_") for name in questions["installed_packages"]["default"]}
+    packages = {
+        name.replace("-", "_")
+        for question in ("installed_packages", "installed_api_packages")
+        for name in questions[question]["default"]
+    }
 
     assert {"requirements", "yaml", "random"} <= names
     assert names - {"example_tool"} - packages - set(questions["taken_modules"]["default"]) == set()
 
 
+@pytest.mark.parametrize("profile", EXAMPLE_LOCKS)
 @pytest.mark.parametrize("name", ["a", "a" * 40], ids=["shortest", "longest"])
-def test_extreme_answers_pass_the_checks(name: str, template: Path, tmp_path: Path) -> None:
+def test_extreme_answers_pass_the_checks(
+    name: str, profile: str, template: Path, tmp_path: Path
+) -> None:
     answers = {
+        "profile": profile,
         "project_name": name,
         "description": "Описание: 'кавычки', <теги> & эмодзи 🚀. " + "Long text. " * 20,
         "author_name": "O'Brien, Ёлка",
     }
     project = create_project(tmp_path / "project", template, answers)
-    shutil.copy(EXAMPLE_LOCK, project)
+    shutil.copy(EXAMPLE_LOCKS[profile], project)
     run_ok("uv", "lock", cwd=project)
 
     run_ok("make", "check", cwd=project)
@@ -76,10 +95,12 @@ def test_extreme_answers_pass_the_checks(name: str, template: Path, tmp_path: Pa
     assert "Описание" in help_text
 
 
+@every_profile
 def test_readme_quickstart_works(project: Path) -> None:
+    lock = (project / "uv.lock").read_text(encoding="utf-8")
     (project / "uv.lock").unlink()
     # Resolve as of the newest file in the tested lock, so a new release cannot break this.
-    newest = max(re.findall(r'upload-time = "([^"]+)"', EXAMPLE_LOCK.read_text(encoding="utf-8")))
+    newest = max(re.findall(r'upload-time = "([^"]+)"', lock))
     replace(project / "pyproject.toml", "[tool.uv]\n", f'[tool.uv]\nexclude-newer = "{newest}"\n')
     readme = (project / "README.md").read_text(encoding="utf-8")
     quickstart = readme.split("## Quickstart", 1)[1]
@@ -106,6 +127,7 @@ def test_setup_does_not_change_a_stale_lock(project: Path) -> None:
     assert (project / "uv.lock").read_bytes() == lock
 
 
+@every_profile
 def test_oldest_allowed_uv_passes_the_checks(project: Path) -> None:
     text = (project / "pyproject.toml").read_text(encoding="utf-8")
     oldest = tomllib.loads(text)["tool"]["uv"]["required-version"].removeprefix(">=") + ".0"
@@ -163,6 +185,8 @@ def test_author_email_is_optional(template: Path, tmp_path: Path) -> None:
         {"project_name": "name\n"},
         {"project_name": "typer"},
         {"project_name": "rich"},
+        {"profile": "backend-api", "project_name": "starlette"},
+        {"profile": "backend-api", "package_name": "granian"},
         {"project_name": "a" * 41},
         {"package_name": "name\n"},
         {"package_name": "a" * 41},
@@ -176,7 +200,7 @@ def test_author_email_is_optional(template: Path, tmp_path: Path) -> None:
 def test_invalid_answers_are_rejected(
     answers: dict[str, str], template: Path, tmp_path: Path
 ) -> None:
-    (name,) = answers
+    name = list(answers)[-1]
 
     with pytest.raises(ValueError, match=re.escape(name)):
         create_project(tmp_path / "project", template, answers)
@@ -206,13 +230,15 @@ def replace(path: Path, old: str, new: str) -> None:
 
 
 @pytest.fixture
-def released(template: Path, tmp_path: Path) -> tuple[Path, Path]:
+def released(request: pytest.FixtureRequest, template: Path, tmp_path: Path) -> tuple[Path, Path]:
     """A template with a release and a committed project created from it."""
+    profile = getattr(request, "param", "python-cli")
     repository = Path(shutil.copytree(template, tmp_path / "template"))
     commit_all(repository)
     run_ok("git", "tag", "v0.0.1", cwd=repository)
-    project = create_project(tmp_path / "project", repository, vcs_ref="v0.0.1")
-    shutil.copy(EXAMPLE_LOCK, project)
+    project = tmp_path / "project"
+    create_project(project, repository, {"profile": profile}, vcs_ref="v0.0.1")
+    shutil.copy(EXAMPLE_LOCKS[profile], project)
     commit_all(project)
     return repository, project
 
@@ -222,10 +248,11 @@ def release(repository: Path, version: str) -> None:
     run_ok("git", "tag", version, cwd=repository)
 
 
-def update(project: Path) -> None:
-    copier.run_update(project, defaults=True, overwrite=True, quiet=True)
+def update(project: Path, **answers: str) -> None:
+    copier.run_update(project, data=answers, defaults=True, overwrite=True, quiet=True)
 
 
+@pytest.mark.parametrize("released", EXAMPLE_LOCKS, indirect=True)
 def test_update_keeps_project_changes(released: tuple[Path, Path]) -> None:
     repository, project = released
     add_dependency(repository / "template" / "pyproject.toml.jinja", "idna>=3")
@@ -263,3 +290,51 @@ def test_update_conflict_is_found_by_the_hook(released: tuple[Path, Path]) -> No
     )
     assert code != 0
     assert "Merge conflict string" in output
+
+
+def test_command_line_tool_becomes_an_api(released: tuple[Path, Path]) -> None:
+    repository, project = released
+    release(repository, "v0.0.2")
+    replace(project / "src" / "example_tool" / "greeting.py", "stranger", "friend")
+    own_test = project / "tests" / "test_own.py"
+    own_test.write_text("def test_own() -> None:\n    pass\n")
+    commit_all(project)
+
+    update(project, profile="backend-api")
+
+    assert "friend" in (project / "src" / "example_tool" / "greeting.py").read_text()
+    assert own_test.exists()
+    assert (project / "src" / "example_tool" / "api.py").exists()
+    run_ok("make", "lock", cwd=project)
+    run_ok("make", "check", cwd=project)
+
+
+@pytest.mark.parametrize("released", ["backend-api"], indirect=True)
+def test_api_does_not_become_a_command_line_tool(released: tuple[Path, Path]) -> None:
+    repository, project = released
+    release(repository, "v0.0.2")
+
+    with pytest.raises(ValueError, match="cannot go back to python-cli"):
+        update(project, profile="python-cli")
+
+    assert run_ok("git", "status", "--porcelain", cwd=project) == ""
+
+
+def test_first_release_updates_to_this_version(template: Path, tmp_path: Path) -> None:
+    repository = tmp_path / "template"
+    run_ok("git", "clone", "--quiet", str(ROOT), str(repository), cwd=tmp_path)
+    project = create_project(tmp_path / "project", repository, vcs_ref="v0.1.0")
+    run_ok("uv", "lock", cwd=project)
+    replace(project / "src" / "example_tool" / "greeting.py", "stranger", "friend")
+    commit_all(project)
+    run_ok("git", "rm", "--quiet", "-r", ".", cwd=repository)
+    shutil.copytree(template, repository, dirs_exist_ok=True)
+    release(repository, "v999.0.0")
+
+    update(project)
+
+    assert "v999.0.0" in (project / ".copier-answers.yml").read_text(encoding="utf-8")
+    assert "friend" in (project / "src" / "example_tool" / "greeting.py").read_text()
+    assert not (project / "Dockerfile").exists()
+    run_ok("make", "lock", cwd=project)
+    run_ok("make", "check", cwd=project)

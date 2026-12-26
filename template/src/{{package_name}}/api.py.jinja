@@ -1,0 +1,41 @@
+"""The application. It does not know which server runs it."""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from importlib.metadata import version
+
+import structlog
+from fastapi import FastAPI
+
+from . import health
+from .errors import ERROR_HANDLERS, MEDIA_TYPE, Problem
+from .middleware import RequestMiddleware
+from .settings import Settings
+
+log = structlog.get_logger()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    """Open shared resources, such as database connections, before yield and close them after."""
+    log.info("application started")
+    yield
+    log.info("application stopped")
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(
+        title="{{ project_name }}",
+        version=version("{{ project_name }}"),
+        lifespan=lifespan,
+        exception_handlers=ERROR_HANDLERS,
+        responses={
+            "default": {
+                "description": "Error",
+                "content": {MEDIA_TYPE: {"schema": Problem.model_json_schema()}},
+            }
+        },
+    )
+    app.add_middleware(RequestMiddleware, request_timeout=settings.request_timeout)
+    app.include_router(health.router)
+    return app

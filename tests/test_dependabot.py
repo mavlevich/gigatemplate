@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from helpers import ROOT, run_ok
+from helpers import ROOT, every_profile, run_ok
 
 # The version that Dependabot runs, see uv/helpers/requirements.txt in dependabot-core.
 DEPENDABOT_UV = "0.13.7"
@@ -13,6 +13,7 @@ CONFIG = Path(".github/dependabot.yml")
 EVERY_FILE = {
     "uv": ["uv.lock"],
     "github-actions": [".github/workflows/*"],
+    "docker": ["Dockerfile*"],
     "pre-commit": [".pre-commit-config.yaml"],
 }
 # Dependabot looks for workflows in this directory when it gets the root of the repository.
@@ -36,10 +37,12 @@ def covered_files(root: Path) -> dict[str, set[Path]]:
     return found
 
 
+@every_profile
 def test_dependabot_covers_a_new_project(locked_project: Path) -> None:
     expected = {
-        ecosystem: {path for pattern in patterns for path in locked_project.glob(pattern)}
+        ecosystem: files
         for ecosystem, patterns in EVERY_FILE.items()
+        if (files := {path for pattern in patterns for path in locked_project.glob(pattern)})
     }
 
     assert covered_files(locked_project) == expected

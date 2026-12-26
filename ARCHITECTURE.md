@@ -17,14 +17,16 @@ exist yet. The reasons behind the main choices are in
 ## Repository layout
 
 ```text
-copier.yml     questions: project name, package name, description, author
+copier.yml     questions: profile, project name, package name, description, author
 template/      files of the projects to be created
-scripts/       creates an example project for tests and the audit
+scripts/       creates an example project of each profile for tests and the audit
 tests/         creates projects, checks and updates them, and breaks them on purpose
 ```
 
-There is one profile now, so Copier does not ask for it. The question arrives with the second
-profile.
+All profiles share one directory `template/`. `_exclude` in `copier.yml` lists the files that a
+profile does not get, and shared files have conditions inside. `backend-api` contains everything
+from `python-cli`, so a project can go from the second to the first. The way back is refused,
+because Copier would delete files that the project has built on.
 
 `benchmarks/` comes later. It will have its own dependencies and will not be copied into
 created projects.
@@ -43,8 +45,25 @@ only when a project has several runnable applications.
 The template does not contain `uv.lock`. The first `make setup` creates it, and the project
 commits it. Later runs use the locked versions and stop when the file is out of date.
 
-`tests/example-project/uv.lock` is the lock file of an example project. The tests install it and
-the audit checks it, so both see the same versions. `make lock` updates it.
+`tests/example-projects/` has a lock file of an example project for each profile. The tests
+install them and the audit checks them, so both see the same versions. `make lock` updates them.
+
+## Layout of an API
+
+| File | Responsibility |
+|---|---|
+| `api.py` | Builds the application. Does not know which server runs it |
+| `server.py` | Runs it with Granian. The only file that knows the server |
+| `middleware.py` | Request ID, time limit, last resort for errors, one log line for every request |
+| `errors.py` | One format for errors, and tracebacks without values for the log |
+| `health.py` | Example router |
+
+Three limits have to grow in this order: the request (30 s), the shutdown of the server (40 s) and
+the shutdown of the container (45 s). Otherwise a deployment cuts off requests that were still
+allowed to run. The settings check the first two.
+
+Granian is the only server, so projects do not start with one and move to another. If it has to
+be replaced, only `server.py`, the dependency and the test of the server change.
 
 ## CI
 
@@ -58,9 +77,9 @@ file covers every supported system and an export covers only the current one.
 ## Dependency updates
 
 Dependabot updates packages, GitHub Actions and Git hooks once a week, in this repository and
-in created projects. It does not read `template/pyproject.toml.jinja` and the example lock file.
+in created projects. It does not read `template/pyproject.toml.jinja` and the example lock files.
 The first one has only lower bounds, so a new project gets the newest versions anyway. `make
-upgrade` refreshes the second one, and the weekly run tests and audits the newest versions.
+upgrade` refreshes the lock files, and the weekly run tests and audits the newest versions.
 
 Dependabot runs its own version of uv, so `required-version` must not be higher. The version is
 recorded in `tests/test_dependabot.py`. The version of uv in the workflows is changed by hand.
@@ -79,8 +98,9 @@ Tools marked as candidates are not chosen yet.
 | Part | Contents | Status |
 |---|---|---|
 | `python-cli` | uv, Ruff, ty, pytest, Hypothesis, vulture, deptry, Typer, settings, logging | Available |
-| `data-research` | `python-cli` plus DuckDB, Parquet and statistics | Next |
-| Python API | FastAPI, PostgreSQL, Alembic | Planned |
+| `backend-api` | `python-cli` plus FastAPI, Granian, a Docker image | Available |
+| Database for `backend-api` | PostgreSQL, SQLAlchemy, Alembic | Next |
+| `data-research` | `python-cli` plus DuckDB, Parquet and statistics | Planned |
 | TypeScript backend | First alternative backend after Python. Candidates: ElysiaJS with Bun | Planned |
 | Web | React and TypeScript. Candidates: Vite as the default, Rsbuild, Next.js for server rendering | Planned |
 | AI | Shared parts for LLM features. Candidates: Pydantic AI for Python, Vercel AI SDK for TypeScript | Planned |
@@ -120,5 +140,4 @@ earlier when their purpose is concrete and documented.
 - A created project records its template version and updates through its own pull request.
 - Copier merges template changes with project changes where it can. Lines changed on both
   sides become conflicts that a person resolves.
-- Before `v0.1.0`, updates are tested between two test versions. After that, they are
-  tested from the previous release.
+- The tests update a project from the first release and between two test versions.

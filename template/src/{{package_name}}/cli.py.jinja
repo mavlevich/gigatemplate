@@ -1,6 +1,8 @@
 """Command line interface."""
 
-from importlib.metadata import metadata, version
+{% if profile == 'backend-api' %}import json
+import urllib.request
+{% endif %}from importlib.metadata import metadata, version
 from typing import Annotated
 
 import structlog
@@ -8,7 +10,9 @@ import typer
 
 from .greeting import greet
 from .logs import configure_logging
-from .settings import Settings, SettingsError, load_settings
+{% if profile == 'backend-api' %}from .server import make_app
+from .server import serve as run_server
+{% endif %}from .settings import Settings, SettingsError, load_settings
 
 app = typer.Typer(
     help=metadata("{{ project_name }}")["Summary"],
@@ -44,3 +48,33 @@ def hello(name: str) -> None:
     """Greet someone. Replace this example with your own command."""
     log.debug("greeting", name=name)
     typer.echo(greet(name))
+{%- if profile == 'backend-api' %}
+
+
+@app.command()
+def serve(
+    reload: Annotated[bool, typer.Option(help="Restart after a change in the code.")] = False,
+) -> None:
+    """Run the API."""
+    run_server(reload=reload)
+
+
+@app.command()
+def healthcheck() -> None:
+    """Ask the API on this machine whether it is alive. Docker runs this command."""
+    url = f"http://127.0.0.1:{load_settings(Settings).port}/health"
+    # A proxy from the environment must not get this request.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        opener.open(url, timeout=3).close()
+    except OSError as error:
+        typer.echo(f"No healthy answer from {url} ({type(error).__name__})", err=True)
+        raise typer.Exit(1) from None
+
+
+@app.command()
+def openapi() -> None:
+    """Print the OpenAPI schema."""
+    schema = make_app(load_settings(Settings)).openapi()
+    typer.echo(json.dumps(schema, indent=2, ensure_ascii=False))
+{%- endif %}
