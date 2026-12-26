@@ -25,7 +25,10 @@ required-version = ">=0.13"
 strict = true
 testpaths = ["tests"]
 pythonpath = ["scripts", "template/scripts", "template/tests"]
-markers = ["gates: break a project on purpose and expect its checks to fail"]
+markers = [
+    "gates: break a project on purpose and expect its checks to fail",
+    "image: build and run a Docker image",
+]
 
 [tool.ty.src]
 include = ["scripts", "tests", "template/scripts", "template/tests/no_skips.py"]

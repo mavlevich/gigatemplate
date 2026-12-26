@@ -10,7 +10,8 @@ with the Git hooks on all files, `make secrets` and, when dependencies change, `
 5. A skipped or expected-to-fail test is a failure. Do not hide errors to get a green run.
 6. A suppressed warning names the rule code and the reason.
 7. Tests do not use the network, production data or real secrets.
-8. Secrets in settings use `SecretStr`. Their values never reach logs or error messages.
+8. Secrets in settings use `SecretStr`. Their values never reach logs or error messages. Log an
+   error with `log.exception` or `exc_info=error`, never as text.
 9. Change dependencies on purpose: edit `pyproject.toml`, run `make lock` and `make audit`.
    Remove unused code and packages. An exception in `[tool.vulture]` needs a framework that
    calls the code by name, and names only that code. Never add one just to get a green run.

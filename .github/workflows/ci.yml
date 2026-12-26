@@ -31,12 +31,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        # GitHub often has no free Mac and cancels the job, so a pull request does not wait for one.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The tests update a project from the first release.
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -54,6 +57,18 @@ jobs:
         with:
           version: "0.14.0"
       - run: make test-gates
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: make test-image
 
   hygiene:
     runs-on: ubuntu-24.04
@@ -93,7 +108,7 @@ jobs:
         run: |
           answer="$(uv run --locked python template/scripts/audit.py --changed-since "$BASE" --paths \
             pyproject.toml uv.lock .python-version Makefile scripts .github/workflows copier.yml \
-            tests/example-project template/pyproject.toml.jinja template/.python-version \
+            tests/example-projects template/pyproject.toml.jinja template/.python-version \
             template/Makefile template/scripts template/.github/workflows)"
           echo "Audit is $answer"
           if [ "$answer" != "not needed" ]; then make audit; fi
@@ -102,7 +117,7 @@ jobs:
   # successful, so this job always runs and accepts nothing but success.
   ci:
     if: always()
-    needs: [lint, template, gates, hygiene, dependencies]
+    needs: [lint, template, gates, image, hygiene, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -4,7 +4,13 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+from create_project import EXAMPLE_LOCKS
+
 ROOT = Path(__file__).resolve().parents[1]
+
+# Without this mark a test gets a project with the profile python-cli.
+every_profile = pytest.mark.parametrize("locked_project", EXAMPLE_LOCKS, indirect=True)
 
 # Everything else stays out, including tokens and settings of the outer uv run and Git.
 INHERITED_VARIABLES = {
@@ -64,7 +70,16 @@ def commit_all(repository: Path, message: str = "chore: save state") -> None:
     if not (repository / ".git").exists():
         run_ok("git", "init", "--quiet", "--initial-branch=work", cwd=repository)
     run_ok("git", "add", "--all", cwd=repository)
-    run_ok("git", "commit", "--quiet", "--no-verify", "--message", message, cwd=repository)
+    run_ok(
+        "git",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "--no-verify",
+        "--message",
+        message,
+        cwd=repository,
+    )
 
 
 def copy_template(destination: Path) -> Path:

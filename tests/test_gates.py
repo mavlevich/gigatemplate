@@ -199,8 +199,8 @@ BROKEN_PROJECTS = {
         replace(SETTINGS, "unknown setting, known: {', '.join(fields)}", "unknown setting {name}"),
         "FAILED tests/test_settings.py::test_secret_in_a_setting_name_is_not_in_the_error",
     ),
-    "local variables in logs": (
-        replace(LOGS, "                exception_formatter=structlog.dev.plain_traceback,\n", ""),
+    "errors with their text in logs": (
+        replace(LOGS, "yield type(error).__name__", "yield repr(error)"),
         "FAILED tests/test_logs.py::test_secrets_are_not_logged",
     ),
 }
@@ -209,6 +209,116 @@ BROKEN_PROJECTS = {
 @pytest.mark.parametrize("name", BROKEN_PROJECTS)
 def test_check_fails(name: str, project: Path) -> None:
     change, reason = BROKEN_PROJECTS[name]
+    change(project)
+
+    code, output = run("make", "check", cwd=project)
+
+    assert code != 0, output
+    assert reason in output, output
+
+
+HEALTH = "src/example_tool/health.py"
+ERRORS = "src/example_tool/errors.py"
+MIDDLEWARE = "src/example_tool/middleware.py"
+SERVER = "src/example_tool/server.py"
+FAILED_API = "FAILED tests/test_api.py::"
+FAILED_SERVER = "FAILED tests/test_server.py::"
+
+BROKEN_APIS = {
+    "changed API, old schema": (
+        replace(HEALTH, 'Literal["ok"]', 'Literal["ok", "busy"]'),
+        FAILED_API + "test_openapi_schema_is_up_to_date",
+    ),
+    "unused function next to a route": (
+        append(HEALTH, "\n\nasync def forgotten() -> int:\n    return 1\n"),
+        "unused function 'forgotten'",
+    ),
+    "handler without async": (
+        replace(HEALTH, "async def", "def"),
+        FAILED_API + "test_handlers_are_async",
+    ),
+    "network connection": BROKEN_PROJECTS["network connection"],
+    "input in the response": (
+        replace(ERRORS, 'item["type"]', 'str(item["input"])'),
+        FAILED_API + "test_errors_have_one_format[POST-/orders-422",
+    ),
+    "lost headers of an error": (
+        replace(ERRORS, "problem_response(problem, error.headers)", "problem_response(problem)"),
+        FAILED_API + "test_error_keeps_what_the_client_needs",
+    ),
+    "error text in the log": (
+        replace(LOGS, "yield type(error).__name__", "yield repr(error)"),
+        FAILED_API + "test_errors_have_one_format[GET-/fail-500",
+    ),
+    "error text in the log of the server": (
+        replace(SERVER, '.partition("\\n")[0]', ""),
+        FAILED_SERVER + "test_secret_stays_inside[/lost",
+    ),
+    "message with arguments in the log": (
+        replace(
+            SERVER,
+            'r"Task exception was never retrieved',
+            'r"Exception in callback.*|Task never',
+        ),
+        FAILED_SERVER + "test_secret_stays_inside[/callback",
+    ),
+    "error in a thread": (
+        replace(
+            SERVER,
+            'log.error("thread failed", exc_info=failed.exc_value)',
+            "log.error(str(failed.exc_value))",
+        ),
+        FAILED_SERVER + "test_secret_stays_inside[/thread",
+    ),
+    "error while the application is created": (
+        replace(
+            SERVER,
+            'log.critical("application not created", exc_info=error)',
+            "log.critical(str(error))",
+        ),
+        FAILED_SERVER + "test_secret_in_an_error_at_the_start_stays_inside",
+    ),
+    "key from the client in the response": (
+        replace(ERRORS, "or part in known", "or part or known"),
+        FAILED_API + "test_invented_key_is_not_in_the_response",
+    ),
+    "answer after the time limit": (
+        replace(MIDDLEWARE, "                raise TimeoutError\n", "                pass\n"),
+        FAILED_API + "test_errors_have_one_format[GET-/stubborn",
+    ),
+    "safe text from another logger": (
+        replace(
+            SERVER,
+            '_SAFE_MESSAGES.get(record.name.partition(".")[0])',
+            '_SAFE_MESSAGES.get("_granian")',
+        ),
+        FAILED_SERVER + "test_secret_stays_inside[/library",
+    ),
+    "text of another package in the log": (
+        replace(SERVER, 'event["event"] = "message of another package"', "pass"),
+        FAILED_SERVER + "test_secret_stays_inside[/library",
+    ),
+    "no time limit": (
+        replace(MIDDLEWARE, "asyncio.timeout(self.request_timeout)", "asyncio.timeout(None)"),
+        FAILED_API + "test_errors_have_one_format[GET-/slow-503",
+    ),
+    "requests cut off by the shutdown": (
+        replace(SERVER, "workers_kill_timeout=settings.shutdown_timeout", "workers_kill_timeout=1"),
+        FAILED_SERVER + "test_running_request_gets_an_answer_during_the_shutdown[60-503",
+    ),
+    "time limits in the wrong order": (
+        replace(
+            ".env.example", "EXAMPLE_TOOL_SHUTDOWN_TIMEOUT=40", "EXAMPLE_TOOL_SHUTDOWN_TIMEOUT=30"
+        ),
+        "the settings do not fit together",
+    ),
+}
+
+
+@pytest.mark.parametrize("locked_project", ["backend-api"], indirect=True)
+@pytest.mark.parametrize("name", BROKEN_APIS)
+def test_check_of_an_api_fails(name: str, project: Path) -> None:
+    change, reason = BROKEN_APIS[name]
     change(project)
 
     code, output = run("make", "check", cwd=project)

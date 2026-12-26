@@ -1,0 +1,10 @@
+# Only the listed files reach the build, so a key next to the code stays outside. A package
+# that reads other files, such as templates, needs a line for them here.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/**/*.py
+!src/**/py.typed
+**/__pycache__
+**/.env*

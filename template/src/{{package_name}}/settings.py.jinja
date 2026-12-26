@@ -1,8 +1,8 @@
 """Settings from environment variables and a local .env file."""
 
-from typing import Literal, get_args, get_origin
+from typing import {% if profile == 'backend-api' %}Annotated, Literal, Self{% else %}Literal{% endif %}, get_args, get_origin
 
-from pydantic import ValidationError
+from pydantic import {% if profile == 'backend-api' %}Field, PositiveInt, ValidationError, model_validator{% else %}ValidationError{% endif %}
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,20 @@ class Settings(BaseSettings):
 
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     log_format: Literal["console", "json"] = "console"
+{%- if profile == 'backend-api' %}
+    host: str = "127.0.0.1"
+    port: Annotated[int, Field(ge=1, le=65535)] = 8000
+    # Seconds. A request is answered with 503 after request_timeout. When the server stops, it
+    # waits for running requests up to shutdown_timeout.
+    request_timeout: PositiveInt = 30
+    shutdown_timeout: PositiveInt = 40
+
+    @model_validator(mode="after")
+    def _requests_end_before_the_shutdown(self) -> Self:
+        if self.request_timeout >= self.shutdown_timeout:
+            raise ValueError("request_timeout must be less than shutdown_timeout")
+        return self
+{%- endif %}
 
 
 def _describe(settings_type: type[BaseSettings], location: tuple[int | str, ...]) -> str:
