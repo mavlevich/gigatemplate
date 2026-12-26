@@ -70,6 +70,10 @@ be replaced, only `server.py`, the dependency and the test of the server change.
 The job `ci` is the only one to require in branch protection. It runs even when another job
 fails, and accepts nothing but success from every other job.
 
+A pull request is tested on Linux. Tests on macOS run after the merge, once a week and when CI
+is started by hand. GitHub has too few free Macs and cancels jobs that wait too long, which says
+nothing about the code. On `main` such a job is red too, start it again.
+
 The dependency audit runs in a pull request only when a file that affects dependencies has
 changed. A weekly run covers new advisories. The audit reads `uv.lock` itself, because the
 file covers every supported system and an export covers only the current one.

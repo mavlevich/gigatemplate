@@ -33,6 +33,17 @@ def test_final_job_waits_for_every_other_job(path: Path) -> None:
     assert set(jobs["ci"]["needs"]) == set(jobs) - {"ci"}
 
 
+def test_only_pull_requests_skip_macos() -> None:
+    path = ROOT / ".github" / "workflows" / "ci.yml"
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+    linux, both = '["ubuntu-24.04"]', '["ubuntu-24.04", "macos-26"]'
+
+    assert jobs["template"]["strategy"]["matrix"]["os"] == (
+        f"${{{{ fromJSON(github.event_name == 'pull_request' && '{linux}' || '{both}') }}}}"
+    )
+    assert "macos" not in str([job["runs-on"] for job in jobs.values()])
+
+
 @pytest.mark.parametrize("path", MAIN_WORKFLOWS, ids=lambda path: str(path.relative_to(ROOT)))
 def test_one_commit_in_a_pull_request_runs_once(path: Path) -> None:
     # The YAML parser reads the key "on" as true.

@@ -61,7 +61,8 @@ with the Git hooks on all files, `make secrets` and, when dependencies change, `
 17. A failed check returns a nonzero exit code. Do not hide CI errors. Critical checks have
     a negative test that proves they can fail. Check: CI and review.
 18. Local and CI checks use the same commands. Supported systems are macOS ARM64 and Linux
-    AMD64. Check: CI on both systems.
+    AMD64. Check: CI on Linux in a pull request, on both systems on `main` and once a week.
+    Before a pull request, run `make check` on a Mac or start CI for the branch by hand.
 
 ## Security
 
